@@ -160,7 +160,7 @@ function drawMap() {
   if (!mapReady) return;
   const now = Date.now(), features = [];
   for (const [hex, p] of planes) {
-    if (now - p.time > 4 * 60_000) { planes.delete(hex); continue; }
+    if (!p.kept && now - p.time > 4 * 60_000) { planes.delete(hex); continue; }
     if (flight?.last?.hex === hex) continue;
     const at = estimate(p, now), on = mode === 'route' && matches.has(hex);
     features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [at.lon, at.lat] }, properties: { hex, on, name: nameOf(p), track: p.track ?? 0, show: mode === 'home' || on ? 1 : .35 } });
@@ -227,6 +227,7 @@ let run = 0, timer = 0;
 const show = (...nodes) => $('view').replaceChildren(...nodes.flat().filter(Boolean));
 function reset(next) {
   run++; clearTimeout(timer);
+  for (const [hex, p] of planes) if (p.kept) planes.delete(hex);
   mode = next; flight = null; detailPos = null; matches = new Set();
   setLine('flown', []); setLine('ahead', []); setEnds([]);
   return run;
@@ -253,7 +254,7 @@ function rowFor(p, dest) {
   const bar = el('div', { className: 'bar' }, el('i')); bar.firstChild.style.width = `${done}%`;
   return el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go({ flight: p.callsign }) },
     el('b', { textContent: nameOf(p) }), el('b', { textContent: p.speedKt > 100 ? `${duration(left * 1.04 / (p.speedKt * 1.852) * 60 + Math.min(10, left / 15))} left` : `${num(left)} km left` }),
-    el('span', { textContent: [p.airline, p.type].filter(Boolean).join(', ') }), el('span', { textContent: dest ? `${a.city} to ${b.city}` : `${num(left)} km to go` }), bar));
+    el('span', { textContent: [p.airline, p.type].filter(Boolean).join(', ') }), el('span', { textContent: p.kept ? `last seen ${ago((Date.now() - p.time) / 1000)} ago` : dest ? `${a.city} to ${b.city}` : `${num(left)} km to go` }), bar));
 }
 
 async function routeView(a, b) {
@@ -276,7 +277,7 @@ async function routeView(a, b) {
   const found = new Map();
   let known = [];
   function draw(done, failed, first) {
-    const rows = [...found.values()].filter(p => Date.now() - p.time < 5 * 60_000);
+    const rows = [...found.values()].filter(p => Date.now() - p.time < (p.kept ? 60 : 5) * 60_000);
     matches = new Set(rows.map(p => p.hex));
     const left = p => distance(p, byIcao.get(p.leg[1]));
     rows.sort((x, y) => left(x) - left(y));
@@ -304,14 +305,26 @@ async function routeView(a, b) {
       }
     };
     await Promise.all([worker(), worker()]);
+    await checkKnown();
     if (id !== run) return;
     draw(done, failed, false);
     timer = setTimeout(function again() { if (id !== run) return; if (document.hidden) timer = setTimeout(again, 5000); else scan(false); }, 60_000);
   }
-  if (both) getJson(`api/route?from=${[...fromSet]}&to=${[...toSet]}`).then(r => { known = r.flights; }, () => {}).then(() => id === run && !list.childElementCount && scanDone && draw(cells.length, 0, false));
-  let scanDone = false;
+  // On routes with few flights, also ask for each one by name: it may have just left receiver range.
+  async function checkKnown() {
+    await knownReady;
+    if (!known.length || known.length > 8) return;
+    for (const [c] of known) {
+      if (id !== run) return;
+      if ([...found.values()].some(p => p.callsign === c && Date.now() - p.time < 90_000)) continue;
+      const f = await getJson(`api/flight?q=${c}`, 1).catch(() => null), p = f?.last;
+      if (!p || p.onGround || Date.now() - p.time > 60 * 60_000 || !f.leg || !fromSet.has(f.leg[0]) || !toSet.has(f.leg[1])) continue;
+      const plane = { ...p, callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg, kept: true };
+      found.set(p.hex, plane); planes.set(p.hex, plane);
+    }
+  }
+  const knownReady = !both ? Promise.resolve() : getJson(`api/route?from=${[...fromSet]}&to=${[...toSet]}`).then(r => { known = r.flights; }, () => {});
   await scan(true);
-  scanDone = true;
 }
 
 function altitudeChart(path) {
