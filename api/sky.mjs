@@ -6,6 +6,7 @@ import { describe } from '../lib/routes.mjs';
 const KINDS = {
   a380: () => byType('A388'),
   747: async () => [...await byType('B744'), ...await byType('B748')],
+  a340: async () => [...await byType('A343'), ...await byType('A346')],
   military,
   emergency: () => bySquawk('7700'),
 };

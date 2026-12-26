@@ -115,6 +115,8 @@ const SHAPES = {
   ship: 'M12 1.500 17.500 9v12.500h-11V9z',
   train: 'M8 2.500h8a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3l2 2.500H6l2-2.500a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3z',
   rocket: 'M12 1.500c3 2.500 4.500 6 4.500 10v3l3 3.500v3l-4.500-2h-6l-4.500 2v-3l3-3.500v-3c0-4 1.500-7.500 4.500-10z',
+  balloon: 'M12 1.500a7 7 0 0 1 7 7c0 4-3.500 6.500-5 8.500h-4c-1.500-2-5-4.500-5-8.500a7 7 0 0 1 7-7zM9.500 18.500h5v3.500h-5z',
+  bike: 'M12 1.500a8 8 0 0 1 8 8c0 5-5 9-8 13c-3-4-8-8-8-13a8 8 0 0 1 8-8z',
   quake: 'M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14z',
   space: 'M9.500 8h5v3H16V6h6v12h-6v-5h-1.500v3h-5v-3H8v5H2V6h6v5h1.500z',
 };
@@ -298,7 +300,7 @@ function home() {
   show(saved.length && [el('div', { className: 'flight' }, el('h2', { textContent: 'My flights' }), el('button', { className: 'link', type: 'button', textContent: 'Share', onclick: e => shareLink('Follow these flights', `${location.origin}${location.pathname}?flights=${saved.join(',')}`, e.target) })), mine, el('div', { className: 'gap' })], el('h2', { textContent: 'Search, or tap any plane' }), el('p', { className: 'soft', textContent: 'Move the map to see what’s flying there now.' }),
     el('div', { className: 'chips' }, el('button', { type: 'button', className: 'main', textContent: 'What’s flying over me?', onclick: () => go({ near: 'me' }) })),
     el('h3', { textContent: 'In the air worldwide' }), chips(Object.entries(SKY).map(([k, s]) => ({ label: s.label, query: { show: k } }))),
-    el('h3', { textContent: 'Not a plane' }), chips([{ label: 'Ships', query: { ship: '' } }, { label: 'Belgian trains', query: { train: '' } }, { label: 'What can I see tonight?', query: { space: 'tonight' } }, { label: 'Space stations', query: { space: 'iss' } }, { label: 'Rocket launches', query: { space: 'launches' } }, { label: 'Northern lights', query: { space: 'aurora' } }, { label: 'Earthquakes', query: { show: 'quakes' } }]),
+    el('h3', { textContent: 'Not a plane' }), chips([{ label: 'Ships', query: { ship: '' } }, { label: 'Belgian trains', query: { train: '' } }, { label: 'What can I see tonight?', query: { space: 'tonight' } }, { label: 'Space stations', query: { space: 'iss' } }, { label: 'Rocket launches', query: { space: 'launches' } }, { label: 'Northern lights', query: { space: 'aurora' } }, { label: 'Earthquakes', query: { show: 'quakes' } }, { label: 'Weather balloons', query: { balloon: '' } }, { label: 'Shared bikes', query: { bikes: '' } }]),
     keptThings().length && [el('h3', { textContent: 'My ships and trains' }), chips(keptThings())],
     recent.length && [el('h3', { textContent: 'Recent' }), chips(recent)],
     el('h3', { textContent: 'Try' }),
@@ -318,6 +320,7 @@ function rowFor(p, dest) {
 const SKY = {
   a380: { label: 'Airbus A380s', title: n => `${n} Airbus A380s in the air`, note: 'The largest passenger plane.' },
   747: { label: 'Boeing 747s', title: n => `${n} Boeing 747s in the air`, note: 'The jumbo jet. Most of those still flying carry cargo.' },
+  a340: { label: 'Airbus A340s', title: n => `${n} Airbus ${n === 1 ? 'A340' : 'A340s'} in the air`, note: 'A long plane with four engines. Few airlines still fly it.' },
   military: { label: 'Military planes', title: n => `${n} military planes in the air`, note: 'Only those that share their position.' },
   emergency: { label: 'Emergency codes', title: n => n ? `${n} ${n === 1 ? 'plane is' : 'planes are'} sending an emergency code` : 'No plane is sending an emergency code', note: 'Code 7700. It can be sent for a medical problem or a technical fault, and sometimes by mistake.' },
 };

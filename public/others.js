@@ -1,4 +1,5 @@
 // Everything that isn't a plane: ships, Belgian trains, space stations, and the rain layer.
+import { more } from './more.js';
 export function others(ctx) {
   const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, keptThings, toggleThing, trainAlerts } = ctx;
   const active = id => ctx.current() === id;
@@ -578,6 +579,7 @@ export function others(ctx) {
   $('train').onfocus = $('dest').onfocus = () => loadStations().catch(() => {});
   for (const b of $('form-space').querySelectorAll('button')) b.onclick = () => go({ space: b.dataset.craft });
 
+  const rest = more({ ...ctx, active, heading, row, stat, title, repeat, link });
   return {
     drawRain: () => { drawAurora(); return drawRain(); },
     clear() { if (glow) { glow = null; drawAurora(); } },
@@ -590,7 +592,7 @@ export function others(ctx) {
       else if (p.get('space') === 'aurora') auroraView();
       else if (p.get('show') === 'quakes') quakesView();
       else if (p.has('space')) spaceView(Object.hasOwn(CRAFT, p.get('space')) ? p.get('space') : 'iss');
-      else return false;
+      else return rest.open(p);
       return true;
     },
   };
