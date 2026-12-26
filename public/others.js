@@ -1,6 +1,6 @@
 // Everything that isn't a plane: ships, Belgian trains, space stations, and the rain layer.
 export function others(ctx) {
-  const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country } = ctx;
+  const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, keptThings, toggleThing } = ctx;
   const active = id => ctx.current() === id;
   const heading = (title, note) => [el('h2', { textContent: title }), note && el('p', { className: 'soft', textContent: note })];
   const row = (query, a, b, c, d, late) => el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go(query) }, el('b', { textContent: a }), el('b', { textContent: b, className: late ? 'late' : '' }), el('span', { textContent: c }), el('span', { textContent: d })));
@@ -8,7 +8,12 @@ export function others(ctx) {
   const share = title => el('button', { className: 'link', type: 'button', id: 'share', textContent: 'Share', onclick: async () => {
     try { if (navigator.share) await navigator.share({ title, url: location.href }); else { await navigator.clipboard.writeText(location.href); $('share').textContent = 'Link copied'; } } catch { /* closed */ }
   } });
-  const title = (name, sub) => el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share(name));
+  const title = (name, sub, query) => [el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share(name)), query && el('div', { className: 'actions' }, saver(name, query))];
+  function saver(name, query) {
+    const saved = () => keptThings().some(t => JSON.stringify(t.query) === JSON.stringify(query)), text = () => saved() ? 'Remove from my list' : 'Add to my list';
+    const button = el('button', { className: 'link', type: 'button', textContent: text(), onclick: () => { toggleThing(name, query); button.textContent = text(); } });
+    return button;
+  }
   // Loads now and again every few seconds, for as long as this view is open.
   function repeat(id, seconds, load, busy) {
     let worked = false;
@@ -139,7 +144,7 @@ export function others(ctx) {
       if (first) { remember(name, { ship: q }); if (track.length > 5) fit([...track, at]); else map?.easeTo({ center: [at.lon, at.lat], zoom: 9 }); first = false; }
       setLine('flown', track.length ? [...track, at] : []);
       drawFleet(s => s.id === q);
-      show(title(name, [one.kind, about?.flag && country(about.flag)].filter(Boolean).join(', ')), el('h3', { textContent: old ? 'Out of range, last known position' : one.speed > .5 ? 'Under way' : 'Not moving' }), about?.near && el('p', { textContent: `Near ${about.near}` }),
+      show(title(name, [one.kind, about?.flag && country(about.flag)].filter(Boolean).join(', '), { ship: q }), el('h3', { textContent: old ? 'Out of range, last known position' : one.speed > .5 ? 'Under way' : 'Not moving' }), about?.near && el('p', { textContent: `Near ${about.near}` }),
         el('dl', { className: 'facts' }, stat('Speed', one.speed != null ? `${num(one.speed * 1.852)} km/h` : null, `${(one.speed ?? 0).toFixed(1)} knots`), stat('Heading', one.course != null && one.speed > .5 ? compass(one.course) : null, `${one.course}°`), stat('Length', one.length ? `${one.length} m` : null), stat('Built', made.year_built ? String(made.year_built) : null), stat('Depth', about?.draught ? `${about.draught} m` : null, 'below the water')),
         one.destination && [el('h3', { textContent: 'Destination' }), el('p', { textContent: one.destination }), el('p', { className: 'soft', textContent: 'Typed in by the crew, often as a port code.' })],
         el('p', { className: 'soft gap', textContent: `${track.length ? 'The line shows the last 24 hours. ' : ''}Last signal ${ago((Date.now() - one.time) / 1000)} ago. MMSI ${one.mmsi}.` }), el('div', { className: 'gap' }, chips([{ label: 'See ships near Belgium', query: { ship: '' } }])), credit(aishub));
@@ -148,9 +153,16 @@ export function others(ctx) {
 
   // ---- Belgian trains
   const RAIL = 'https://api.irail.be/v1/';
+  // iRail lists most places under one name only.
+  const ALSO = { brugge: 'bruges', gent: 'ghent gand', kortrijk: 'courtrai', mechelen: 'malines', leuven: 'louvain', oostende: 'ostend ostende', aalst: 'alost', ieper: 'ypres', roeselare: 'roulers', liege: 'luik', namur: 'namen', mons: 'bergen', tournai: 'doornik', antwerp: 'anvers', dendermonde: 'termonde', tienen: 'tirlemont', veurne: 'furnes', halle: 'hal', oudenaarde: 'audenarde', wavre: 'waver', nivelles: 'nijvel', soignies: 'zinnik', ath: 'aat', arlon: 'aarlen' };
+  // A city name alone means its main station.
+  const MAIN = { antwerp: 'Antwerp-Central', antwerpen: 'Antwerp-Central', anvers: 'Antwerp-Central', brussels: 'Brussels-Central', brussel: 'Brussels-Central', bruxelles: 'Brussels-Central', ghent: 'Ghent-Sint-Pieters', gent: 'Ghent-Sint-Pieters', gand: 'Ghent-Sint-Pieters', liege: 'Liège-Guillemins', luik: 'Liège-Guillemins', louvain: 'Leuven', charleroi: 'Charleroi-Central', hal: 'Halle', zaventem: 'Brussels Airport - Zaventem', airport: 'Brussels Airport - Zaventem', 'brussels airport': 'Brussels Airport - Zaventem' };
   let stations = null;
   const loadStations = () => stations ??= getJson(`${RAIL}stations?format=json&lang=en`, 2).then(d => {
-    const list = d.station.map(s => ({ id: s.id, name: s.name, local: s.standardname, find: plain(`${s.name} ${s.standardname}`).replace(/[^a-z0-9]+/g, ' ') }));
+    const list = d.station.map(s => ({ id: s.id, name: s.name, local: s.standardname, find: plain(`${s.name} ${s.standardname}`).replace(/[^a-z0-9]+/g, ' ') })).map(s => {
+      const [first, ...rest] = s.find.split(' '), names = (ALSO[first] ?? '').split(' ').filter(Boolean);
+      return { ...s, also: names.map(n => [n, ...rest].join(' ').trim()) };
+    });
     $('stations').replaceChildren(...list.map(s => el('option', { value: s.name })));
     return list;
   }).catch(err => { stations = null; throw err; });
@@ -159,6 +171,45 @@ export function others(ctx) {
   const lateText = s => s >= 60 ? `+${Math.round(s / 60)} min` : '';
   const trainName = v => (v.shortname ?? v.name).replace('BE.NMBS.', '');
 
+  const findStation = async q => {
+    const list = await loadStations(), typed = plain(q).replace(/[^a-z0-9]+/g, ' ').trim(), want = plain(MAIN[typed] ?? q).replace(/[^a-z0-9]+/g, ' ').trim();
+    return list.find(s => plain(s.name) === plain(MAIN[typed] ?? q)) ?? list.find(s => s.find.startsWith(want)) ?? list.find(s => s.also.some(n => n.startsWith(want))) ?? list.find(s => s.find.includes(want)) ?? null;
+  };
+  function tripView(q, to) {
+    const id = reset('train');
+    tab('train'); $('train').value = q; $('dest').value = to;
+    show(...heading('Looking for trains…'));
+    let a = null, b = null;
+    repeat(id, 60, async () => {
+      if (!a || !b) {
+        [a, b] = await Promise.all([findStation(q), findStation(to)]);
+        if (!active(id)) return;
+        if (a && b) { $('train').value = a.name; $('dest').value = b.name; remember(`${a.name} to ${b.name} by train`, { train: a.name, dest: b.name }); }
+      }
+      if (!a || !b) return show(...heading(`No station called “${a ? to : q}”`, 'Only stations served by Belgian trains are listed.'));
+      if (a.id === b.id) return show(...heading('Choose two different stations'));
+      const res = await fetch(`${RAIL}connections?from=${a.id}&to=${b.id}&format=json&lang=en`, { signal: AbortSignal.timeout(20_000) });
+      if (!active(id)) return;
+      if (res.status === 404) return show(...heading('No trains found', `iRail has no connection from ${a.name} to ${b.name} right now.`));
+      if (!res.ok) throw new Error(res.status);
+      const list = [(await res.json()).connection ?? []].flat();
+      if (!active(id)) return;
+      document.title = `${a.name} to ${b.name}`;
+      const spot = s => ({ lat: +s.stationinfo.locationY, lon: +s.stationinfo.locationX, city: s.station });
+      if (list.length) {
+        const c = list[0], points = [spot(c.departure), ...[c.vias?.via ?? []].flat().map(spot), spot(c.arrival)];
+        setLine('ahead', points); setEnds([points[0], points.at(-1)]);
+        if ($('view').dataset.at !== a.id + b.id) { $('view').dataset.at = a.id + b.id; fit(points); }
+      }
+      show(title(`${a.name} to ${b.name}`, 'The next trains, with live delays. Tap one to follow its first train.', { train: a.name, dest: b.name }),
+        el('ul', { className: 'list' }, list.map(c => {
+          const via = [c.vias?.via ?? []].flat(), out = c.canceled === '1' || c.departure.canceled !== '0' || c.arrival.canceled !== '0' || via.some(v => v.departure?.canceled === '1' || v.arrival?.canceled === '1'), late = +c.departure.delay >= 60 || +c.arrival.delay >= 60;
+          const minutes = (+c.arrival.time + +c.arrival.delay - +c.departure.time - +c.departure.delay) / 60, seat = c.departure.platform && c.departure.platform !== '?' ? `, platform ${c.departure.platform}` : '';
+          return row({ train: c.departure.vehicle.replace('BE.NMBS.', '') }, `${at(+c.departure.time)} to ${at(+c.arrival.time)}`, out ? 'Canceled' : late ? `${+c.departure.delay >= 60 ? 'leaves' : 'arrives'} ${lateText(+c.departure.delay >= 60 ? +c.departure.delay : +c.arrival.delay)}` : duration(minutes), `${trainName(c.departure.vehicleinfo)}${seat}`, via.length ? `change in ${via.map(v => v.station).join(', ')}` : 'direct', out || late);
+        })), el('div', { className: 'gap' }, chips([{ label: 'The other way', query: { train: b.name, dest: a.name } }])));
+    }, 'Train times are busy');
+  }
+
   function stationView(q) {
     const id = reset('train');
     tab('train'); $('train').value = q;
@@ -166,8 +217,7 @@ export function others(ctx) {
     let station = null;
     repeat(id, 60, async () => {
       if (!station) {
-        const list = await loadStations(), want = plain(q).replace(/[^a-z0-9]+/g, ' ').trim();
-        station = list.find(s => plain(s.name) === plain(q)) ?? list.find(s => s.find.startsWith(want)) ?? list.find(s => s.find.includes(want)) ?? { none: true };
+        station = await findStation(q) ?? { none: true };
         if (!active(id)) return;
         if (!station.none) { $('train').value = station.name; remember(station.name, { train: station.name }); }
       }
@@ -179,7 +229,7 @@ export function others(ctx) {
       setEnds([place]);
       if ($('view').dataset.at !== station.id) { $('view').dataset.at = station.id; map?.easeTo({ center: [place.lon, place.lat], zoom: 11 }); }
       const list = [d.departures?.departure ?? []].flat().filter(t => +t.time + +t.delay > Date.now() / 1000 - 90), late = list.filter(t => +t.delay >= 360).length, gone = list.filter(t => t.canceled !== '0').length;
-      show(...heading(`Trains from ${station.name}`, list.length ? [`${list.length} in the next hour`, late && `${late} more than 5 minutes late`, gone && `${gone} canceled`].filter(Boolean).join(', ') + '.' : 'No trains in the next hour.'),
+      show(title(`Trains from ${station.name}`, list.length ? [`${list.length} in the next hour`, late && `${late} more than 5 minutes late`, gone && `${gone} canceled`].filter(Boolean).join(', ') + '.' : 'No trains in the next hour.', { train: station.name }),
         el('ul', { className: 'list' }, list.map(t => row({ train: t.vehicle.replace('BE.NMBS.', '') }, t.station, t.canceled !== '0' ? 'Canceled' : [at(+t.time), lateText(+t.delay)].filter(Boolean).join(' '), trainName(t.vehicleinfo), t.platform && t.platform !== '?' ? `platform ${t.platform}` : '', t.canceled !== '0' || +t.delay >= 60))));
     }, 'Train times are busy');
   }
@@ -219,7 +269,7 @@ export function others(ctx) {
       setThings(pos ? [{ ...pos, id: name, icon: 'train', label: name, track: 0, on: true }] : []);
       if (first) { first = false; remember(name, { train: code }); fit(stops); }
       const delay = next?.delay ?? run.at(-1)?.delay ?? 0;
-      show(title(name, `${a.name} to ${b.name}`), el('h3', { textContent: state }),
+      show(title(name, `${a.name} to ${b.name}`, { train: code }), el('h3', { textContent: state }),
         run.length && el('p', { className: delay >= 60 ? 'late' : '', textContent: delay >= 60 ? `${Math.round(delay / 60)} min late` : 'On time' }),
         next && now < run.at(-1).arrive && el('div', { className: 'arrive' }, el('b', { textContent: at(run.at(-1).arrive) }), el('span', { className: 'soft', textContent: `Expected in ${run.at(-1).name}. ${duration((run.at(-1).arrive - now) / 60)} left.` })),
         el('h3', { textContent: 'Stops' }),
@@ -228,10 +278,16 @@ export function others(ctx) {
     }, 'Train times are busy');
   }
   function trainStart() {
-    reset('train'); tab('train'); $('train').value = ''; document.title = 'Belgian trains';
+    reset('train'); tab('train'); $('train').value = ''; $('dest').value = ''; document.title = 'Belgian trains';
     loadStations().catch(() => {});
     map?.easeTo({ center: [4.6, 50.65], zoom: innerWidth < 760 ? 6.2 : 7.3 });
-    show(...heading('Belgian trains', 'Search a station to see departures and delays, or a train to see where it is.'), chips(['Brussels-Central', 'Brussels Airport - Zaventem', 'Antwerp-Central', 'Ghent-Sint-Pieters', 'Bruges', 'Leuven', 'Liège-Guillemins'].map(n => ({ label: n, query: { train: n } }))));
+    const trouble = el('div'), id = ctx.current();
+    getJson(`${RAIL}disturbances?format=json&lang=en`, 1).then(d => {
+      const list = [d.disturbance ?? []].flat(), item = x => el('details', {}, el('summary', { textContent: x.title }), el('p', { className: 'soft', textContent: x.description }));
+      const now = list.filter(x => x.type !== 'planned'), later = list.filter(x => x.type === 'planned');
+      if (active(id)) trouble.append(el('h3', { textContent: now.length ? 'Disruptions now' : 'No unplanned disruptions reported' }), ...now.map(item), ...(later.length ? [el('h3', { textContent: 'Planned works' }), ...later.slice(0, 12).map(item)] : []));
+    }).catch(() => {});
+    show(...heading('Belgian trains', 'Search a station to see departures and delays, two stations to plan a trip, or a train number to see where it is.'), chips(['Brussels-Central', 'Brussels Airport - Zaventem', 'Antwerp-Central', 'Ghent-Sint-Pieters', 'Bruges', 'Leuven', 'Liège-Guillemins'].map(n => ({ label: n, query: { train: n } }))), trouble);
   }
 
   // ---- Space stations
@@ -267,10 +323,29 @@ export function others(ctx) {
     return found;
   }
 
+  const markCraft = key => { for (const b of $('form-space').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.craft === key); };
+  function launchesView() {
+    const id = reset('space');
+    tab('space'); markCraft('launches'); document.title = 'Rocket launches';
+    show(...heading('Looking for launches…'));
+    let first = true;
+    repeat(id, 300, async () => {
+      const list = (await getJson('api/launches', 2)).launches.filter(l => l.time > Date.now() - 2 * HOUR).sort((x, y) => x.time - y.time);
+      if (!active(id)) return;
+      const day = t => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).format(t), exact = l => ['SEC', 'MIN'].includes(l.exact), rough = l => ['HR', 'DAY'].includes(l.exact);
+      const when = l => exact(l) ? `${day(l.time)}, ${clock(l.time)}` : l.exact === 'HR' ? `${day(l.time)}, around ${clock(l.time)}` : rough(l) ? day(l.time) : new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(l.time);
+      const status = l => l.status === 'Success' ? 'Launched' : /Fail/i.test(l.status ?? '') ? 'Failed' : l.status === 'Hold' ? 'On hold' : l.status === 'In Flight' ? 'In flight now' : exact(l) && l.time > Date.now() && l.time - Date.now() < 48 * HOUR ? `in ${duration((l.time - Date.now()) / 60_000)}` : l.status === 'Go' ? 'Confirmed' : 'Not confirmed';
+      setThings(list.map((l, i) => ({ ...l, id: l.id, icon: 'rocket', label: l.name.split(' | ').at(-1), track: 0, on: i === 0 })));
+      if (first && list[0]) { first = false; map?.easeTo({ center: [list[0].lon, list[0].lat], zoom: innerWidth < 760 ? 1.4 : 2.4 }); }
+      show(...heading(list.length ? 'Next rocket launches' : 'No launches planned', 'Times are in your time zone. Launches often move at the last minute.'),
+        el('ul', { className: 'list' }, list.map(l => el('li', {}, el('details', { className: 'row launch' }, el('summary', {}, el('b', { textContent: l.name.replace(' | ', ': ') }), el('span', { textContent: `${when(l)} · ${status(l)}` }), el('span', { textContent: l.place ?? '' })), el('p', { className: 'soft', textContent: [l.by, l.about].filter(Boolean).join('. ') }))))));
+    }, 'Launches are busy');
+  }
+
   function spaceView(key) {
     const id = reset('space'), about = CRAFT[key];
     tab('space'); document.title = about.name;
-    for (const b of $('form-space').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.craft === key);
+    markCraft(key);
     show(...heading(`Looking for ${about.short}…`));
     const facts = el('dl', { className: 'facts' }), over = el('p', { className: 'soft' }), sky = el('div'), list = el('div');
     let first = true, lineAt = 0;
@@ -323,8 +398,8 @@ export function others(ctx) {
 
   // ---- Search boxes
   $('form-ship').onsubmit = e => { e.preventDefault(); $('ship').blur(); go({ ship: $('ship').value.trim() }); };
-  $('form-train').onsubmit = e => { e.preventDefault(); $('train').blur(); go({ train: $('train').value.trim() }); };
-  $('train').onfocus = () => loadStations().catch(() => {});
+  $('form-train').onsubmit = e => { e.preventDefault(); $('train').blur(); const dest = $('dest').value.trim(); $('dest').blur(); go({ train: $('train').value.trim(), ...(dest && { dest }) }); };
+  $('train').onfocus = $('dest').onfocus = () => loadStations().catch(() => {});
   for (const b of $('form-space').querySelectorAll('button')) b.onclick = () => go({ space: b.dataset.craft });
 
   return {
@@ -332,7 +407,8 @@ export function others(ctx) {
     open(p) {
       const text = k => (p.get(k) ?? '').trim().slice(0, 60);
       if (p.has('ship')) shipsView(text('ship'));
-      else if (p.has('train')) { const q = text('train'); if (!q) trainStart(); else if (isTrain(q)) trainView(q); else stationView(q); }
+      else if (p.has('train')) { const q = text('train'); const dest = text('dest'); if (q && dest) return tripView(q, dest), true; $('dest').value = ''; if (!q) trainStart(); else if (isTrain(q)) trainView(q); else stationView(q); }
+      else if (p.get('space') === 'launches') launchesView();
       else if (p.has('space')) spaceView(Object.hasOwn(CRAFT, p.get('space')) ? p.get('space') : 'iss');
       else return false;
       return true;

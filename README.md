@@ -7,14 +7,15 @@ Live at https://flight-tracker.scheir.eu
 - **Route search:** "What's flying from Brussels to Cairo right now?" Leave one side empty to see everything leaving or heading to an airport.
 - **Flight search:** by flight number (`MS726`), callsign (`MSR726`) or registration (`SU-GEJ`).
 - **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
-- **What's flying over me?** Planes within 100 km, nearest first, and which way to look.
+- **Airport page:** who's arriving or leaving, with the latest official weather report. Open it by searching one airport, or by tapping an airport code on a flight page.
+- **What's flying over me?** Planes within 100 km, nearest first, which way to look and how high.
 - **Worldwide lists:** every Airbus A380 or Boeing 747 in the air, military planes, and planes sending an emergency code.
 - **Ships:** by name anywhere in the world, or whatever is on the map, with the last 24 hours of their track. Private yachts are left out.
-- **Belgian trains:** departures and delays per station, and where a train is now.
-- **Space stations:** the ISS and Tiangong live, and when you can see them from where you are.
+- **Belgian trains:** departures and delays per station, connections between two stations, disruptions, and where a train is now.
+- **Space:** the ISS and Tiangong live, when you can see them from where you are, and the next rocket launches.
 - **Rain:** a button on the map shows the latest rain radar.
-- **Landing alert:** a phone notification when a flight lands, even with the page closed. On iPhone and iPad, add the site to the Home Screen first.
-- **My flights:** saved in your browser and shown on the start page.
+- **Landing alert:** a phone notification when a flight lands, even with the page closed. Add a second one about 45 minutes before landing if you're picking someone up. On iPhone and iPad, add the site to the Home Screen first.
+- **My flights, ships and trains:** saved in your browser and shown on the start page.
 - **Live map:** move it to see what's flying there, and tap a plane to follow it. The shaded part is where it's night.
 
 Every search has its own link, such as `/?flight=MS726` or `/?from=BRU&to=CAI`.
@@ -85,6 +86,8 @@ node scripts/build-data.mjs standing-data airports.csv
 - Ships: contains information from the [Open Waters AIS](https://openwaters.io/ais/) volunteer database ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), free for non-commercial use, asked directly from the page), [Kystverket](https://kystdatahuset.no) (NLOD) and [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/) (CC BY 4.0)
 - Trains: [iRail](https://irail.be)
 - Orbits: [CelesTrak](https://celestrak.org), worked out with [satellite.js](https://github.com/shashwatak/satellite-js)
+- Rocket launches: [The Space Devs](https://thespacedevs.com)
+- Airport weather reports: [aviationweather.gov](https://aviationweather.gov)
 - Rain: [RainViewer](https://www.rainviewer.com)
 - Weather: [Open-Meteo](https://open-meteo.com)
 - Map: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org), data from [OpenStreetMap](https://www.openstreetmap.org/copyright)

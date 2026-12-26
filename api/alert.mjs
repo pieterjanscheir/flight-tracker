@@ -29,13 +29,13 @@ export async function POST(request) {
   let zone = null;
   try { zone = new Intl.DateTimeFormat('en', { timeZone: String(data.zone) }).resolvedOptions().timeZone; } catch { /* shown in UTC */ }
   const alert = {
-    q, name: flight.number ?? flight.callsign ?? q, zone, created: Date.now(),
+    q, early: data.early === true ? 45 : 0, name: flight.number ?? flight.callsign ?? q, zone, created: Date.now(),
     from: flight.leg?.[0] ?? null, to: flight.leg?.[1] ?? null,
     subscription: { endpoint: subscription.endpoint, keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth } },
   };
   if (landing(flight, alert)) return fail('This flight seems to have landed already', 409);
   if ((await names('alerts')).length >= MAX_ALERTS) return fail('Too many alerts are set right now', 503);
-  if (!await send(alert.subscription, { title: `Alert set for ${alert.name}`, body: 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q })) return fail('This device doesn’t accept messages');
+  if (!await send(alert.subscription, { title: `Alert set for ${alert.name}`, body: alert.early ? 'You’ll get a message about 45 minutes before it lands, and another when it lands.' : 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q })) return fail('This device doesn’t accept messages');
   await write(nameFor(subscription.endpoint, q), alert);
   await getCache().delete('alerts-idle');
   return Response.json({ ok: true, name: alert.name });

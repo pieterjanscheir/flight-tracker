@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 
 const PORT = process.env.PORT ?? 4726;
 const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript'], '/others.js': ['others.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/sw.js': ['sw.js', 'text/javascript'], '/manifest.json': ['manifest.json', 'application/json'], '/icon.png': ['icon.png', 'image/png'], '/airports.json': ['airports.json', 'application/json'] };
-const API = new Set(['area', 'flight', 'route', 'sky', 'alert', 'check', 'ships', 'space']);
+const API = new Set(['area', 'flight', 'route', 'sky', 'alert', 'check', 'ships', 'space', 'weather', 'launches']);
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`), api = url.pathname.match(/^\/api\/(\w+)$/)?.[1];

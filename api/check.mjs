@@ -1,9 +1,9 @@
 // Runs every minute (see vercel.json): looks up each flight with an alert and sends a message once it lands.
 import { getCache } from '@vercel/functions';
 import { GET as getFlight } from './flight.mjs';
-import { landing } from '../lib/landing.mjs';
+import { airport, landing, minutesLeft } from '../lib/landing.mjs';
 import { send } from '../lib/push.mjs';
-import { names, read, remove } from '../lib/store.mjs';
+import { names, read, remove, write } from '../lib/store.mjs';
 
 const HOURS = 3600_000;
 
@@ -32,7 +32,15 @@ export async function GET() {
         for (const { file, alert } of waiting) {
           const expired = Date.now() - alert.created > 30 * HOURS;
           const news = landing(flight, alert) ?? (expired ? { title: `No landing seen for ${alert.name}`, body: 'This alert has ended. Set it again if the flight is later.' } : null);
-          if (!news) continue;
+          if (!news) {
+            const left = alert.early && !alert.warned ? minutesLeft(flight, alert) : null;
+            // Read it again first: it may just have been canceled.
+            if (left == null || left > alert.early || !await read(file).catch(() => null)) continue;
+            await send(alert.subscription, { title: `${alert.name} lands in about ${Math.max(5, Math.round(left / 5) * 5)} minutes`, body: `In ${airport(alert.to ?? flight.leg?.[1]).city}. This is an estimate, and getting out of the airport takes extra time.`, url: `/?flight=${q}`, tag: q });
+            await write(file, { ...alert, warned: true });
+            sent++;
+            continue;
+          }
           await send(alert.subscription, { ...news, url: `/?flight=${q}`, tag: q });
           await remove(file);
           sent++;
