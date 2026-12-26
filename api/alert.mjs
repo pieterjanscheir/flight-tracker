@@ -1,10 +1,10 @@
-// Sign up for, or cancel, a message when a flight lands.
+// Sign up for, or cancel, messages when a flight takes off and lands.
 import { createHash } from 'node:crypto';
 import { getCache } from '@vercel/functions';
 import { GET as getFlight } from './flight.mjs';
 import { landing } from '../lib/landing.mjs';
 import { pushKeys, send, validSubscription } from '../lib/push.mjs';
-import { names, remove, write } from '../lib/store.mjs';
+import { names, read, remove, write } from '../lib/store.mjs';
 
 const MAX_ALERTS = 200;
 const fail = (error, status = 400) => Response.json({ error }, { status });
@@ -24,6 +24,10 @@ export async function GET() {
 
 export async function POST(request) {
   const data = await body(request), q = clean(data?.q), subscription = data?.subscription;
+  if (data?.check === true && data.endpoint) {
+    const found = await read(nameFor(data.endpoint, q));
+    return Response.json({ set: Boolean(found), wait: Boolean(found?.wait) });
+  }
   if (q.length < 2 || !validSubscription(subscription)) return fail('This alert can’t be set');
   const flight = await (await getFlight(new Request(`http://local/api/flight?q=${q}`))).json();
   let zone = null;
@@ -33,12 +37,17 @@ export async function POST(request) {
     from: flight.leg?.[0] ?? null, to: flight.leg?.[1] ?? null,
     subscription: { endpoint: subscription.endpoint, keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth } },
   };
-  if (landing(flight, alert)) return fail('This flight seems to have landed already', 409);
+  const p = flight.last, over = landing(flight, alert), next = data.next === true;
+  if (!p && flight.error) return fail('Live positions are busy, try again in a minute', 503);
+  if (over && !next) return fail('This flight seems to have landed already', 409);
+  if (!p && !/^([A-Z0-9]{2}|[A-Z]{3})\d{1,4}[A-Z]{0,2}$|-|^N\d/.test(q)) return fail('That doesn’t look like a flight number', 400);
+  // Not flying yet: wait for takeoff first. A plane that dropped off the radar near its airport may show up once more.
+  if (!p || p.onGround || over) { alert.wait = true; alert.after = Date.now() + (over && !p.onGround ? 3600_000 : 0); }
   if ((await names('alerts')).length >= MAX_ALERTS) return fail('Too many alerts are set right now', 503);
-  if (!await send(alert.subscription, { title: `Alert set for ${alert.name}`, body: alert.early ? 'You’ll get a message about 45 minutes before it lands, and another when it lands.' : 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q })) return fail('This device doesn’t accept messages');
+  if (!await send(alert.subscription, { title: `Alert set for ${alert.name}`, body: alert.wait ? `You’ll get a message when it takes off${alert.early ? ', about 45 minutes before it lands,' : ''} and when it lands.` : alert.early ? 'You’ll get a message about 45 minutes before it lands, and another when it lands.' : 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q })) return fail('This device doesn’t accept messages');
   await write(nameFor(subscription.endpoint, q), alert);
   await getCache().delete('alerts-idle');
-  return Response.json({ ok: true, name: alert.name });
+  return Response.json({ ok: true, name: alert.name, wait: Boolean(alert.wait) });
 }
 
 export async function DELETE(request) {

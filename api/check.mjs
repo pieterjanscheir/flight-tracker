@@ -1,7 +1,7 @@
-// Runs every minute (see vercel.json): looks up each flight with an alert and sends a message once it lands.
+// Runs every minute (see vercel.json): looks up each flight with an alert and sends a message once it takes off or lands.
 import { getCache } from '@vercel/functions';
 import { GET as getFlight } from './flight.mjs';
-import { airport, landing, minutesLeft } from '../lib/landing.mjs';
+import { airport, landing, minutesLeft, takeoffNews, tookOff } from '../lib/landing.mjs';
 import { send } from '../lib/push.mjs';
 import { names, read, remove, write } from '../lib/store.mjs';
 
@@ -27,9 +27,22 @@ export async function GET() {
   const worker = async () => {
     for (let next; (next = queue.shift());) {
       const [q, waiting] = next;
+      // Flights that haven't left yet are looked up every 3 minutes.
+      if (Math.floor(Date.now() / 60_000) % 3 && waiting.every(w => w.alert.wait)) continue;
       try {
         const flight = await (await getFlight(new Request(`http://local/api/flight?q=${q}`))).json();
         for (const { file, alert } of waiting) {
+          if (alert.wait) {
+            const flying = tookOff(flight, alert), late = Date.now() - alert.created > 48 * HOURS;
+            if (!flying && !late) continue;
+            if (!await read(file).catch(() => null)) continue; // canceled meanwhile
+            const ok = await send(alert.subscription, { ...(flying ? takeoffNews(flight, alert) : { title: `${alert.name} hasn’t been seen`, body: 'It wasn’t on the radar in the past 48 hours, so this alert has ended.' }), url: `/?flight=${q}`, tag: q });
+            const [from, to] = flight.leg ?? [alert.from, alert.to];
+            if (flying && ok) await write(file, { ...alert, wait: false, created: Date.now(), from, to, zone: to === alert.to ? alert.zone : null });
+            else await remove(file);
+            sent++;
+            continue;
+          }
           const expired = Date.now() - alert.created > 30 * HOURS;
           const news = landing(flight, alert) ?? (expired ? { title: `No landing seen for ${alert.name}`, body: 'This alert has ended. Set it again if the flight is later.' } : null);
           if (!news) {

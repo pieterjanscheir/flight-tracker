@@ -342,6 +342,71 @@ export function others(ctx) {
     }, 'Launches are busy');
   }
 
+  // ---- Northern lights: NOAA's live map and 3-day forecast
+  let glow = null;
+  function drawAurora() {
+    if (!map || !ctx.mapReady()) return;
+    if (map.getLayer('aurora')) map.removeLayer('aurora');
+    if (map.getSource('aurora')) map.removeSource('aurora');
+    if (!glow) return;
+    map.addSource('aurora', { type: 'geojson', data: glow, attribution: '<a href="https://www.swpc.noaa.gov">NOAA</a>' });
+    map.addLayer({ id: 'aurora', type: 'fill', source: 'aurora', paint: { 'fill-antialias': false, 'fill-color': ['interpolate', ['linear'], ['get', 'p'], 5, '#3fae5a', 40, '#c9c21f', 80, '#d8432b'], 'fill-opacity': ['interpolate', ['linear'], ['get', 'p'], 5, .25, 40, .7] } }, map.getLayer('night') ? 'night' : undefined);
+  }
+  // Roughly how strong the activity (Kp, 0 to 9) must be to see it from here, from the distance to the magnetic pole.
+  const RAD = Math.PI / 180;
+  const needed = p => Math.max(0, Math.round((66.5 - Math.abs(90 - distance(p, { lat: 80.7, lon: -72.7 }) / 6371 / RAD)) / 2.05));
+  function auroraView() {
+    const id = reset('space');
+    tab('space'); markCraft('aurora'); document.title = 'Northern lights';
+    show(...heading('Looking at the northern lights…'));
+    const answer = el('div');
+    let first = true, blocks = [];
+    const ask = el('button', { className: 'bell main', type: 'button', textContent: 'Can I see them from here?', onclick: async () => {
+      ask.disabled = true; answer.replaceChildren(el('p', { className: 'soft', textContent: 'Finding where you are…' }));
+      try {
+        const need = needed(await locate()), best = blocks.filter(b => b.kp >= need);
+        answer.replaceChildren(el('p', {}, el('b', { textContent: need > 9 ? 'No, you’re too far from the poles.' : best.length ? `Possibly, around ${when(best[0].time)}.` : 'Not in the next three days.' })), need <= 9 && el('p', { className: 'soft', textContent: `From where you are, the activity has to reach about ${need} out of 9. It also has to be dark and clear, away from city lights. Your location stays on your device.` }) || '');
+      } catch { answer.replaceChildren(el('p', { className: 'soft', textContent: 'Your location isn’t available. Allow it for this site in your browser’s settings, then try again.' })); }
+      ask.disabled = false;
+    } });
+    const when = t => `${new Intl.DateTimeFormat('en-GB', { weekday: 'short' }).format(t)} ${clock(t)}`;
+    repeat(id, 600, async () => {
+      const [live, forecast] = await Promise.all([getJson('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json', 2), getJson('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json', 2)]);
+      if (!active(id)) return;
+      blocks = forecast.map(b => ({ time: Date.parse(`${b.time_tag}Z`), kp: +b.kp })).filter(b => b.time > Date.now() - 3 * HOUR);
+      glow = { type: 'FeatureCollection', features: live.coordinates.filter(c => c[2] >= 5 && Math.abs(c[1]) < 89).map(([x, lat, p]) => { const lon = x > 180 ? x - 360 : x; return { type: 'Feature', properties: { p }, geometry: { type: 'Polygon', coordinates: [[[lon - .5, lat - .5], [lon + .5, lat - .5], [lon + .5, lat + .5], [lon - .5, lat + .5], [lon - .5, lat - .5]]] } }; }) };
+      drawAurora();
+      if (first) { first = false; map?.easeTo({ center: [5, 66], zoom: innerWidth < 760 ? 1.4 : 2.4 }); }
+      const now = blocks[0], top = [...blocks].sort((x, y) => y.kp - x.kp)[0], level = kp => kp >= 7 ? 'Strong storm' : kp >= 5 ? 'Storm' : kp >= 4 ? 'Active' : 'Quiet';
+      show(title('Northern lights', 'The map shows the chance of seeing them right overhead in the next hour: green is low, red is high. The southern lights are on it too.'),
+        el('dl', { className: 'facts' }, stat('Now', now && level(now.kp), now && `${now.kp.toFixed(1)} out of 9`), stat('Peak in 3 days', top && level(top.kp), top && `${top.kp.toFixed(1)}, ${when(top.time)}`)),
+        el('p', { className: 'soft', textContent: 'From Belgium you usually need at least 7.' }), ask, answer,
+        el('h3', { textContent: 'Forecast' }), el('ul', { className: 'list' }, blocks.map(b => el('li', {}, el('div', { className: 'row' }, el('b', { textContent: when(b.time) }), el('b', { textContent: level(b.kp) }), el('span', { textContent: 'for 3 hours' }), el('span', { textContent: `${b.kp.toFixed(1)} out of 9` }))))),
+        el('p', { className: 'soft gap' }, 'Forecast and map from ', link('NOAA', 'https://www.swpc.noaa.gov'), '.'));
+    }, 'The forecast is busy');
+  }
+
+  // ---- Earthquakes
+  function quakesView() {
+    const id = reset('space');
+    tab('route'); document.title = 'Earthquakes';
+    show(...heading('Looking for earthquakes…'));
+    let span = 'day', first = true;
+    const SPANS = { day: ['Last 24 hours', '2.5_day', '2.5'], week: ['Last 7 days', '4.5_week', '4.5'] };
+    const load = async () => {
+      const chosen = span, list = (await getJson(`https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/${SPANS[chosen][1]}.geojson`, 2)).features
+        .filter(f => f.properties.type === 'earthquake' && f.properties.mag != null).map(f => ({ id: f.id, mag: f.properties.mag, place: f.properties.place ?? 'Unknown place', time: f.properties.time, tsunami: f.properties.tsunami === 1, lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1], depth: f.geometry.coordinates[2] })).sort((x, y) => y.mag - x.mag);
+      if (!active(id) || chosen !== span) return;
+      setThings(list.map((q, i) => ({ ...q, icon: 'quake', label: q.mag.toFixed(1), track: 0, on: q.mag >= 5 || i === 0 })));
+      if (first) { first = false; map?.easeTo({ center: [list[0]?.lon ?? 0, 15], zoom: innerWidth < 760 ? .8 : 1.6 }); }
+      const pick = k => { const button = el('button', { type: 'button', className: k === span ? 'main' : '', textContent: SPANS[k][0], onclick: () => { span = k; load().catch(() => {}); } }); button.setAttribute('aria-pressed', k === span); return button; };
+      show(title(`${list.length} earthquakes`, `Magnitude ${SPANS[span][2]} and up, strongest first. Yellow on the map is 5 or more, or the strongest one. Smaller ones outside the US are often missing.`), el('div', { className: 'chips' }, Object.keys(SPANS).map(pick)),
+        el('ul', { className: 'list' }, list.map(q => el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => { map?.easeTo({ center: [q.lon, q.lat], zoom: 5 }); if (innerWidth <= 760) scrollTo({ top: 0 }); } }, el('b', { textContent: q.place }), el('b', { textContent: q.mag.toFixed(1), className: q.mag >= 6 ? 'late' : '' }), el('span', { textContent: `${ago((Date.now() - q.time) / 1000)} ago${q.tsunami ? ', check tsunami information' : ''}` }), el('span', { textContent: `${num(Math.max(0, q.depth))} km deep` }))))),
+        el('p', { className: 'soft gap' }, 'From the ', link('US Geological Survey', 'https://earthquake.usgs.gov'), '.'));
+    };
+    repeat(id, 300, load, 'Earthquake data is busy');
+  }
+
   function spaceView(key) {
     const id = reset('space'), about = CRAFT[key];
     tab('space'); document.title = about.name;
@@ -403,12 +468,15 @@ export function others(ctx) {
   for (const b of $('form-space').querySelectorAll('button')) b.onclick = () => go({ space: b.dataset.craft });
 
   return {
-    drawRain,
+    drawRain: () => { drawAurora(); return drawRain(); },
+    clear() { if (glow) { glow = null; drawAurora(); } },
     open(p) {
       const text = k => (p.get(k) ?? '').trim().slice(0, 60);
       if (p.has('ship')) shipsView(text('ship'));
       else if (p.has('train')) { const q = text('train'); const dest = text('dest'); if (q && dest) return tripView(q, dest), true; $('dest').value = ''; if (!q) trainStart(); else if (isTrain(q)) trainView(q); else stationView(q); }
       else if (p.get('space') === 'launches') launchesView();
+      else if (p.get('space') === 'aurora') auroraView();
+      else if (p.get('show') === 'quakes') quakesView();
       else if (p.has('space')) spaceView(Object.hasOwn(CRAFT, p.get('space')) ? p.get('space') : 'iss');
       else return false;
       return true;
