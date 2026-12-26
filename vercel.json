@@ -1,6 +1,19 @@
 {
   "framework": null,
   "outputDirectory": "public",
-  "regions": ["fra1"],
-  "functions": { "api/*.mjs": { "includeFiles": "{lib,public}/*.{gz,json}", "maxDuration": 30 } }
+  "regions": [
+    "fra1"
+  ],
+  "functions": {
+    "api/*.mjs": {
+      "includeFiles": "{lib,public}/*.{gz,json}",
+      "maxDuration": 60
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/check",
+      "schedule": "* * * * *"
+    }
+  ]
 }

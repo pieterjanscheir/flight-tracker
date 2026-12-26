@@ -357,6 +357,36 @@ function savedRow(q, f) {
   return rowFor({ ...p, callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg, kept: Date.now() - p.time > 120_000 }, true);
 }
 
+// ---- Landing alerts
+const alerts = () => { try { return JSON.parse(localStorage.getItem('alerts')) ?? {}; } catch { return {}; } };
+const setAlertStored = (q, on) => { const a = alerts(); if (on) a[q] = Date.now(); else delete a[q]; try { localStorage.setItem('alerts', JSON.stringify(a)); } catch { /* private mode */ } };
+const hasAlert = q => Date.now() - (alerts()[q] ?? 0) < 30 * 3600_000;
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isApple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+async function askAlert(q, zone) {
+  if (!canPush) return isApple ? 'On iPhone and iPad, alerts only work from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open Flights from there, search this flight and tap this button again.' : 'This browser can’t show alerts. Try Chrome, Edge, Firefox or Safari.';
+  if (await Notification.requestPermission() !== 'granted') return 'Notifications are blocked for this site. Allow them in your device’s settings, then try again.';
+  const worker = await navigator.serviceWorker.ready, { key } = await getJson('api/alert', 2);
+  const raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+  const subscription = await worker.pushManager.getSubscription() ?? await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  const res = await fetch('api/alert', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, zone, subscription }) });
+  const answer = await res.json().catch(() => ({}));
+  if (!res.ok) return `${answer.error ?? 'The alert couldn’t be set'}.`;
+  setAlertStored(q, true);
+  return 'Alert set. You should get a test message now, and another when it lands. You can close this page.';
+}
+async function cancelAlert(q) {
+  const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (subscription) {
+    const res = await fetch('api/alert', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, endpoint: subscription.endpoint }) });
+    if (!res.ok) throw new Error(res.status);
+  }
+  setAlertStored(q, false);
+  return 'Alert canceled.';
+}
+
 // With only one end given, look where that airport's known routes run, busiest first.
 function busiestSpots(hub, places, leaving) {
   const cells = new Map();
@@ -489,7 +519,7 @@ async function flightView(q) {
   const id = reset('flight');
   $('number').value = q; tab('flight');
   show(el('h2', { textContent: `Looking for ${q}…` }));
-  let info = null, offset = 0, fitted = false, trouble = false, chart = null, chartAt = 0;
+  let alertNote = '', alertBusy = false, info = null, offset = 0, fitted = false, trouble = false, chart = null, chartAt = 0;
 
   function draw() {
     if (id !== run) return;
@@ -532,12 +562,21 @@ async function flightView(q) {
     const isSaved = savedFlights().includes(q);
     const save = el('button', { className: 'link', type: 'button', id: 'save', textContent: isSaved ? 'Remove from my flights' : 'Add to my flights', onclick: () => { toggleSaved(q); draw(); } });
     const follow = el('button', { className: 'link', type: 'button', id: 'follow', textContent: following ? 'Stop following' : 'Follow on map', onclick: () => { following = !following; if (following) map?.easeTo({ center: [detailPos.lon, detailPos.lat], zoom: Math.max(map.getZoom(), 7) }); draw(); } });
+    const alerting = hasAlert(q);
+    const bell = !landed && !arrived && el('button', { className: alerting ? 'bell' : 'bell main', type: 'button', id: 'bell', disabled: alertBusy, textContent: alertBusy ? 'One moment…' : alerting ? 'Cancel landing alert' : 'Alert me when it lands', onclick: async () => {
+      alertBusy = true; alertNote = '';
+      const work = alerting ? cancelAlert(q) : askAlert(q, b?.now?.zone); // started inside the tap, as iPhones require
+      draw();
+      try { alertNote = await work; } catch (err) { console.error(err); alertNote = 'That didn’t work. Check your connection and try again.'; }
+      alertBusy = false; draw();
+    } });
+    const bellNote = el('p', { className: 'soft', textContent: alertNote });
     if (following && map && !map.isMoving()) map.easeTo({ center: [pos.lon, pos.lat], duration: 1000 });
     const active = document.activeElement?.id, focused = active === 'share';
     if (focused) share.textContent = document.activeElement.textContent;
     const photo = info?.url_photo_thumbnail && !info.noPhoto && Object.assign(info.image ??= el('img', { className: 'photo', alt: `${fix.reg ?? 'The plane'}`, src: info.url_photo_thumbnail, onerror: () => { info.noPhoto = true; draw(); } }));
 
-    show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share), el('div', { className: 'actions' }, save, map && follow),
+    show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share), el('div', { className: 'actions' }, save, map && follow), bell, alertNote && bellNote,
       emergency && el('p', { className: 'alert', textContent: `${emergency} (${fix.squawk}) is being sent by this plane.` }),
       a && b ? el('div', { className: 'ends' }, airport(a), svg('<svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(90 12 12)" d="M12 1.500c-.8 0-1.400 1.200-1.400 2.800v4.500L1.800 14.200v1.900l8.800-2.500v5l-2.700 2v1.400L12 20.900l4.100 1.100v-1.400l-2.700-2v-5l8.800 2.500v-1.900l-8.800-5.400V4.300c0-1.600-.6-2.800-1.400-2.800z"/></svg>'), airport(b)) : el('p', { className: 'gap', textContent: 'Its route isn’t known, so there’s no arrival estimate.' }),
       total && bar, total && el('div', { className: 'between' }, el('span', { textContent: flown ? `Took off ${clock(flown, a.now?.zone)}` : `${num(Math.max(0, total - left))} km done` }), el('span', { textContent: `${num(left)} km to go` })),
@@ -550,7 +589,7 @@ async function flightView(q) {
       el('h3', { textContent: 'The plane' }), photo,
       el('p', { textContent: [info ? `${info.manufacturer} ${info.type}` : fix.type, fix.reg].filter(Boolean).join(', ') || 'Type unknown' }), info?.registered_owner && el('p', { className: 'soft', textContent: `Registered to ${info.registered_owner}` }), photo && el('p', { className: 'soft', textContent: 'Photo from airport-data.com' }),
       el('p', { className: 'soft gap', textContent: `Last signal ${ago(age)} ago.${trouble ? ' Can’t reach the tracker, trying again.' : f.error ? ` ${f.error}, trying again.` : ''}` }));
-    if (['share', 'save', 'follow'].includes(active)) $(active)?.focus();
+    if (['share', 'save', 'follow', 'bell'].includes(active)) $(active)?.focus();
   }
 
   async function refresh() {

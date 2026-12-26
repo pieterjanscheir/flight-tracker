@@ -6,3 +6,5 @@ sent.json
 .vercel/
 standing-data/
 airports.csv
+# Alerts, when run on your own computer
+.data/

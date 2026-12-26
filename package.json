@@ -17,6 +17,8 @@
     "world-atlas": "2.0.2"
   },
   "dependencies": {
-    "@vercel/functions": "4.0.8"
+    "@vercel/blob": "3.0.1",
+    "@vercel/functions": "4.0.8",
+    "web-push": "4.0.0"
   }
 }
