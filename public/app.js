@@ -133,6 +133,8 @@ function setupLayers() {
     'text-field': ['case', ['get', 'on'], ['get', 'name'], ''], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true,
   }, paint: { 'icon-opacity': ['get', 'show'], 'text-color': ink, 'text-halo-color': back, 'text-halo-width': 2 } });
   mapReady = true;
+  for (const id in lines) setLine(id, lines[id]);
+  setEnds(ends);
   drawMap();
 }
 try {
@@ -168,7 +170,8 @@ function drawMap() {
   if (detailPos) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [detailPos.lon, detailPos.lat] }, properties: { hex: flight.last.hex, on: true, name: nameOf(flight), track: detailPos.track, show: detailPos.guess ? .6 : 1 } });
   map.getSource('planes').setData({ type: 'FeatureCollection', features });
 }
-const setLine = (id, points) => mapReady && map.getSource(id).setData(points.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords(points) } } : EMPTY);
+const lines = {}; // kept so they can be drawn again once the map or a new theme is ready
+const setLine = (id, points) => (lines[id] = points, mapReady) && map.getSource(id).setData(points.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords(points) } } : EMPTY);
 function setEnds(list) {
   ends = list;
   if (mapReady) map.getSource('ends').setData({ type: 'FeatureCollection', features: list.map(a => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.lon, a.lat] }, properties: { name: a.city } })) });
