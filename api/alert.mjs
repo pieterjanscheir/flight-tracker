@@ -44,7 +44,14 @@ export async function POST(request) {
   // Not flying yet: wait for takeoff first. A plane that dropped off the radar near its airport may show up once more.
   if (!p || p.onGround || over) { alert.wait = true; alert.after = Date.now() + (over && !p.onGround ? 3600_000 : 0); }
   if ((await names('alerts')).length >= MAX_ALERTS) return fail('Too many alerts are set right now', 503);
-  if (!await send(alert.subscription, { title: `Alert set for ${alert.name}`, body: alert.wait ? `You’ll get a message when it takes off${alert.early ? ', about 45 minutes before it lands,' : ''} and when it lands.` : alert.early ? 'You’ll get a message about 45 minutes before it lands, and another when it lands.' : 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q })) return fail('This device doesn’t accept messages');
+  const hello = { title: `Alert set for ${alert.name}`, body: alert.wait ? `You’ll get a message when it takes off${alert.early ? ', about 45 minutes before it lands,' : ''} and when it lands.` : alert.early ? 'You’ll get a message about 45 minutes before it lands, and another when it lands.' : 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q };
+  // A brand-new sign-up can be refused for the first few seconds.
+  let accepted = false;
+  for (const wait of [0, 2000, 4000]) {
+    await new Promise(done => setTimeout(done, wait));
+    if (accepted = await send(alert.subscription, hello)) break;
+  }
+  if (!accepted) return fail('This device doesn’t accept messages');
   await write(nameFor(subscription.endpoint, q), alert);
   await getCache().delete('alerts-idle');
   return Response.json({ ok: true, name: alert.name, wait: Boolean(alert.wait) });
