@@ -1,6 +1,6 @@
 // Everything that isn't a plane: ships, Belgian trains, space stations, and the rain layer.
 export function others(ctx) {
-  const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, keptThings, toggleThing } = ctx;
+  const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, keptThings, toggleThing, trainAlerts } = ctx;
   const active = id => ctx.current() === id;
   const heading = (title, note) => [el('h2', { textContent: title }), note && el('p', { className: 'soft', textContent: note })];
   const row = (query, a, b, c, d, late) => el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go(query) }, el('b', { textContent: a }), el('b', { textContent: b, className: late ? 'late' : '' }), el('span', { textContent: c }), el('span', { textContent: d })));
@@ -205,12 +205,12 @@ export function others(ctx) {
         el('ul', { className: 'list' }, list.map(c => {
           const via = [c.vias?.via ?? []].flat(), out = c.canceled === '1' || c.departure.canceled !== '0' || c.arrival.canceled !== '0' || via.some(v => v.departure?.canceled === '1' || v.arrival?.canceled === '1'), late = +c.departure.delay >= 60 || +c.arrival.delay >= 60;
           const minutes = (+c.arrival.time + +c.arrival.delay - +c.departure.time - +c.departure.delay) / 60, seat = c.departure.platform && c.departure.platform !== '?' ? `, platform ${c.departure.platform}` : '';
-          return row({ train: c.departure.vehicle.replace('BE.NMBS.', '') }, `${at(+c.departure.time)} to ${at(+c.arrival.time)}`, out ? 'Canceled' : late ? `${+c.departure.delay >= 60 ? 'leaves' : 'arrives'} ${lateText(+c.departure.delay >= 60 ? +c.departure.delay : +c.arrival.delay)}` : duration(minutes), `${trainName(c.departure.vehicleinfo)}${seat}`, via.length ? `change in ${via.map(v => v.station).join(', ')}` : 'direct', out || late);
+          return row({ train: c.departure.vehicle.replace('BE.NMBS.', ''), on: a.id, at: c.departure.time }, `${at(+c.departure.time)} to ${at(+c.arrival.time)}`, out ? 'Canceled' : late ? `${+c.departure.delay >= 60 ? 'leaves' : 'arrives'} ${lateText(+c.departure.delay >= 60 ? +c.departure.delay : +c.arrival.delay)}` : duration(minutes), `${trainName(c.departure.vehicleinfo)}${seat}`, via.length ? `change in ${via.map(v => v.station).join(', ')}` : 'direct', out || late);
         })), el('div', { className: 'gap' }, chips([{ label: 'The other way', query: { train: b.name, dest: a.name } }])));
     }, 'Train times are busy');
   }
 
-  function stationView(q) {
+  function stationView(q, arriving) {
     const id = reset('train');
     tab('train'); $('train').value = q;
     show(...heading(`Looking for ${q}…`));
@@ -222,31 +222,66 @@ export function others(ctx) {
         if (!station.none) { $('train').value = station.name; remember(station.name, { train: station.name }); }
       }
       if (station.none) return show(...heading(`No station called “${q}”`, 'Only stations served by Belgian trains are listed.'));
-      const d = await getJson(`${RAIL}liveboard?id=${station.id}&format=json&lang=en`, 2);
+      const d = await getJson(`${RAIL}liveboard?id=${station.id}&arrdep=${arriving ? 'arrival' : 'departure'}&format=json&lang=en`, 2);
       if (!active(id)) return;
       const place = { lat: +d.stationinfo.locationY, lon: +d.stationinfo.locationX, city: station.name };
-      document.title = `Trains from ${station.name}`;
+      document.title = `Trains ${arriving ? 'to' : 'from'} ${station.name}`;
       setEnds([place]);
       if ($('view').dataset.at !== station.id) { $('view').dataset.at = station.id; map?.easeTo({ center: [place.lon, place.lat], zoom: 11 }); }
-      const list = [d.departures?.departure ?? []].flat().filter(t => +t.time + +t.delay > Date.now() / 1000 - 90), late = list.filter(t => +t.delay >= 360).length, gone = list.filter(t => t.canceled !== '0').length;
-      show(title(`Trains from ${station.name}`, list.length ? [`${list.length} in the next hour`, late && `${late} more than 5 minutes late`, gone && `${gone} canceled`].filter(Boolean).join(', ') + '.' : 'No trains in the next hour.', { train: station.name }),
-        el('ul', { className: 'list' }, list.map(t => row({ train: t.vehicle.replace('BE.NMBS.', '') }, t.station, t.canceled !== '0' ? 'Canceled' : [at(+t.time), lateText(+t.delay)].filter(Boolean).join(' '), trainName(t.vehicleinfo), t.platform && t.platform !== '?' ? `platform ${t.platform}` : '', t.canceled !== '0' || +t.delay >= 60))));
+      const list = [(arriving ? d.arrivals?.arrival : d.departures?.departure) ?? []].flat().filter(t => +t.time + +t.delay > Date.now() / 1000 - 90), late = list.filter(t => +t.delay >= 360).length, gone = list.filter(t => t.canceled !== '0').length;
+      const way = (label, isOn, query) => { const button = el('button', { type: 'button', className: isOn ? 'main' : '', textContent: label, onclick: () => go(query) }); button.setAttribute('aria-pressed', isOn); return button; };
+      show(el('div', { className: 'chips way' }, way('Leaving', !arriving, { train: station.name }), way('Arriving', arriving, { train: station.name, way: 'in' })), title(`Trains ${arriving ? 'to' : 'from'} ${station.name}`, list.length ? [`${list.length} in the next hour`, late && `${late} more than 5 minutes late`, gone && `${gone} canceled`].filter(Boolean).join(', ') + '.' : 'No trains in the next hour.', { train: station.name }),
+        el('ul', { className: 'list' }, list.map(t => row({ train: t.vehicle.replace('BE.NMBS.', ''), ...(!arriving && { on: station.id, at: t.time }) }, arriving ? `From ${t.station}` : t.station, t.canceled !== '0' ? 'Canceled' : [at(+t.time), lateText(+t.delay)].filter(Boolean).join(' '), trainName(t.vehicleinfo), t.platform && t.platform !== '?' ? `platform ${t.platform}` : '', t.canceled !== '0' || +t.delay >= 60))));
     }, 'Train times are busy');
   }
 
-  function trainView(q) {
+  // Alert for one train at the station where you get on. Kept outside the page's refreshes, so an open menu stays open.
+  function boarding(code, on, active) {
+    const box = el('div'), menu = el('select', { id: 'board' }), bell = el('button', { type: 'button', className: 'bell main', id: 'train-bell' }), note = el('p', { className: 'soft' });
+    let stops = [], busy = false, had = '';
+    const chosen = () => ({ code, station: menu.value.split(' ')[0], time: +menu.value.split(' ')[1] });
+    const draw = () => { const set = trainAlerts.has(chosen()); bell.disabled = busy; bell.className = set ? 'bell' : 'bell main'; bell.textContent = busy ? 'One moment…' : set ? 'Cancel alert' : 'Alert me about this train'; };
+    menu.onchange = () => { note.textContent = ''; draw(); };
+    bell.onclick = async () => {
+      const train = chosen(), work = trainAlerts.has(train) ? trainAlerts.cancel(train) : trainAlerts.set(train); // started inside the tap, as iPhones require
+      busy = true; note.textContent = ''; draw();
+      try { note.textContent = await work; } catch (err) { console.error(err); note.textContent = 'That didn’t work. Check your connection and try again.'; }
+      busy = false; draw();
+    };
+    box.append(el('label', { className: 'soft gap', htmlFor: 'board', textContent: 'I get on at' }), menu, bell, note);
+    return { box, open: () => document.activeElement === menu, update(list) {
+      stops = list.map(s => [`${s.id} ${s.planned}`, `${s.name}, ${at(s.planned)}`]);
+      const now = stops.map(s => s[0]).join();
+      if (now !== had) {
+        const before = menu.value || stops.find(s => s[0].startsWith(`${on} `))?.[0] || stops.find(([value]) => { const [station, time] = value.split(' '); return trainAlerts.has({ code, station, time: +time }); })?.[0];
+        had = now; menu.replaceChildren(...stops.map(([value, textContent]) => el('option', { value, textContent })));
+        if (stops.some(s => s[0] === before)) menu.value = before;
+      }
+      draw();
+      return stops.length ? box : null;
+    } };
+  }
+  function trainView(q, on, when) {
     const id = reset('train'), code = q.toUpperCase().replace(/\s/g, '');
     tab('train'); $('train').value = q;
     show(...heading(`Looking for ${q}…`));
+    const alertBox = boarding(code, on);
     let first = true;
     repeat(id, 30, async () => {
+      if (alertBox.open()) return;
       const res = await fetch(`${RAIL}vehicle?id=${encodeURIComponent(code)}&format=json&lang=en`, { signal: AbortSignal.timeout(20_000) });
       if (!active(id)) return;
       if (res.status === 404) return show(...heading(`Train ${q} isn’t running today`, 'Check the number on your ticket or in the station, such as IC 1518.'));
+      if (res.status === 500) { // iRail fails on some trains. Their station boards still work.
+        const station = on && (await loadStations()).find(s => s.id === on);
+        if (!active(id)) return;
+        document.title = q;
+        return show(title(q, station && when ? `Leaves ${station.name} at ${at(when)}` : '', { train: code }), station && when > Date.now() / 1000 && alertBox.update([{ id: on, name: station.name, planned: when }]), el('p', { className: 'soft gap', textContent: 'iRail, the source of these times, can’t show the stops of this train right now.' }));
+      }
       if (!res.ok) throw new Error(res.status);
       const d = await res.json(), now = Date.now() / 1000;
       if (!active(id)) return;
-      const stops = d.stops.stop.map(s => ({ name: s.station, lat: +s.stationinfo.locationY, lon: +s.stationinfo.locationX, city: s.station, planned: +(s.scheduledDepartureTime || s.time), arrive: +(s.scheduledArrivalTime || s.time) + +(s.arrivalDelay || 0), leave: +(s.scheduledDepartureTime || s.time) + +(s.departureDelay || 0), delay: +(s.departureDelay || s.arrivalDelay || s.delay || 0), canceled: s.canceled !== '0', platform: s.platform }));
+      const stops = d.stops.stop.map(s => ({ id: s.stationinfo.id, name: s.station, lat: +s.stationinfo.locationY, lon: +s.stationinfo.locationX, city: s.station, planned: +(s.scheduledDepartureTime || s.time), arrive: +(s.scheduledArrivalTime || s.time) + +(s.arrivalDelay || 0), leave: +(s.scheduledDepartureTime || s.time) + +(s.departureDelay || 0), delay: +(s.departureDelay || s.arrivalDelay || s.delay || 0), canceled: s.canceled !== '0', platform: s.platform }));
       stops.at(-1).delay = +(d.stops.stop.at(-1).arrivalDelay || d.stops.stop.at(-1).delay || 0); stops.at(-1).planned = stops.at(-1).arrive - stops.at(-1).delay;
       const run = stops.filter(s => !s.canceled), name = trainName(d.vehicleinfo), a = stops[0], b = stops.at(-1);
       let state, pos = null, next = null;
@@ -272,6 +307,7 @@ export function others(ctx) {
       show(title(name, `${a.name} to ${b.name}`, { train: code }), el('h3', { textContent: state }),
         run.length && el('p', { className: delay >= 60 ? 'late' : '', textContent: delay >= 60 ? `${Math.round(delay / 60)} min late` : 'On time' }),
         next && now < run.at(-1).arrive && el('div', { className: 'arrive' }, el('b', { textContent: at(run.at(-1).arrive) }), el('span', { className: 'soft', textContent: `Expected in ${run.at(-1).name}. ${duration((run.at(-1).arrive - now) / 60)} left.` })),
+        alertBox.update(stops.slice(0, -1).filter(s => !s.canceled && s.leave > now)),
         el('h3', { textContent: 'Stops' }),
         el('ul', { className: 'list' }, stops.map(s => { const li = row({ train: s.name }, s.name, s.canceled ? 'Canceled' : [at(s.planned), lateText(s.delay)].filter(Boolean).join(' '), s === next ? 'Next stop' : s.leave < now ? 'Passed' : '', s.platform && s.platform !== '?' ? `platform ${s.platform}` : '', s.canceled || s.delay >= 60); if (s.leave < now && s !== next) li.classList.add('past'); return li; })),
         el('p', { className: 'soft gap', textContent: 'Belgian trains don’t share a live location, so the place on the map is worked out from the timetable and the delay.' }));
@@ -473,7 +509,7 @@ export function others(ctx) {
     open(p) {
       const text = k => (p.get(k) ?? '').trim().slice(0, 60);
       if (p.has('ship')) shipsView(text('ship'));
-      else if (p.has('train')) { const q = text('train'); const dest = text('dest'); if (q && dest) return tripView(q, dest), true; $('dest').value = ''; if (!q) trainStart(); else if (isTrain(q)) trainView(q); else stationView(q); }
+      else if (p.has('train')) { const q = text('train'); const dest = text('dest'); if (q && dest) return tripView(q, dest), true; $('dest').value = ''; if (!q) trainStart(); else if (isTrain(q)) trainView(q, text('on'), +text('at')); else stationView(q, p.get('way') === 'in'); }
       else if (p.get('space') === 'launches') launchesView();
       else if (p.get('space') === 'aurora') auroraView();
       else if (p.get('show') === 'quakes') quakesView();

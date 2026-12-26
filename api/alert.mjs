@@ -4,12 +4,22 @@ import { getCache } from '@vercel/functions';
 import { GET as getFlight } from './flight.mjs';
 import { landing } from '../lib/landing.mjs';
 import { pushKeys, send, validSubscription } from '../lib/push.mjs';
+import { boardEntry, trainFacts, trainKey, validTrain } from '../lib/trains.mjs';
 import { names, read, remove, write } from '../lib/store.mjs';
 
 const MAX_ALERTS = 200;
 const fail = (error, status = 400) => Response.json({ error }, { status });
 const clean = q => String(q ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10);
 const nameFor = (endpoint, q) => `alerts/${createHash('sha256').update(`${endpoint} ${q}`).digest('hex')}.json`;
+
+async function greet(subscription, hello) {
+  // A brand-new sign-up can be refused for the first few seconds.
+  for (const wait of [0, 2000, 4000]) {
+    await new Promise(done => setTimeout(done, wait));
+    if (await send(subscription, hello)) return true;
+  }
+  return false;
+}
 
 async function body(request) {
   const origin = request.headers.get('origin');
@@ -23,7 +33,9 @@ export async function GET() {
 }
 
 export async function POST(request) {
-  const data = await body(request), q = clean(data?.q), subscription = data?.subscription;
+  const data = await body(request), subscription = data?.subscription;
+  if (data?.train) return trainAlert(data.train, subscription);
+  const q = clean(data?.q);
   if (data?.check === true && data.endpoint) {
     const found = await read(nameFor(data.endpoint, q));
     return Response.json({ set: Boolean(found), wait: Boolean(found?.wait) });
@@ -45,20 +57,37 @@ export async function POST(request) {
   if (!p || p.onGround || over) { alert.wait = true; alert.after = Date.now() + (over && !p.onGround ? 3600_000 : 0); }
   if ((await names('alerts')).length >= MAX_ALERTS) return fail('Too many alerts are set right now', 503);
   const hello = { title: `Alert set for ${alert.name}`, body: alert.wait ? `You’ll get a message when it takes off${alert.early ? ', about 45 minutes before it lands,' : ''} and when it lands.` : alert.early ? 'You’ll get a message about 45 minutes before it lands, and another when it lands.' : 'You’ll get a message here when it lands.', url: `/?flight=${q}`, tag: q };
-  // A brand-new sign-up can be refused for the first few seconds.
-  let accepted = false;
-  for (const wait of [0, 2000, 4000]) {
-    await new Promise(done => setTimeout(done, wait));
-    if (accepted = await send(alert.subscription, hello)) break;
-  }
+  const accepted = await greet(alert.subscription, hello);
   if (!accepted) return fail('This device doesn’t accept messages');
   await write(nameFor(subscription.endpoint, q), alert);
   await getCache().delete('alerts-idle');
   return Response.json({ ok: true, name: alert.name, wait: Boolean(alert.wait) });
 }
 
+async function trainAlert(train, subscription) {
+  if (!validTrain(train) || !validSubscription(subscription)) return fail('This alert can’t be set');
+  const now = Date.now() / 1000, { code, station, time } = train;
+  if (time > now + 26 * 3600) return fail('Set this alert on the day itself');
+  const t = await boardEntry(train).catch(err => { console.error(err.message); return undefined; });
+  if (t === undefined) return fail('Train times are busy, try again in a minute', 503);
+  if (!t) return fail('This train isn’t on the board of that station', 404);
+  if (t.canceled) return fail('This train is canceled', 409);
+  if (time + t.delay < now) return fail('This train has left already', 409);
+  if ((await names('alerts')).length >= MAX_ALERTS) return fail('Too many alerts are set right now', 503);
+  const q = trainKey(train), keys = { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth };
+  const alert = { q, train: { code, station, time }, created: Date.now(), told: { delay: t.delay, platform: t.platform, soon: time + t.delay - now <= 15 * 60 }, subscription: { endpoint: subscription.endpoint, keys } };
+  if (!await greet(alert.subscription, { title: `Alert set for ${t.name} to ${t.to}`, body: trainFacts(t, time), url: `/?train=${code}&on=${station}&at=${time}`, tag: q })) return fail('This device doesn’t accept messages');
+  await write(nameFor(subscription.endpoint, q), alert);
+  await getCache().delete('alerts-idle');
+  return Response.json({ ok: true, facts: trainFacts(t, time) });
+}
+
 export async function DELETE(request) {
   const data = await body(request);
+  if (data?.endpoint && validTrain(data.train)) {
+    await remove(nameFor(data.endpoint, trainKey(data.train))).catch(() => {});
+    return Response.json({ ok: true });
+  }
   if (!data?.endpoint || !clean(data.q)) return fail('Unknown alert');
   await remove(nameFor(data.endpoint, clean(data.q))).catch(() => {});
   return Response.json({ ok: true });

@@ -30,6 +30,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.chips button{border:1.500px solid var(--ink);border-radius:6px;background:none;min-height:44px;padding:3px 12px 0;font-weight:600}
 .chips button:hover{background:var(--hover)}
 .chips .main{background:var(--sign);color:#141414;border-color:#141414}
+label.gap{display:block}#board{display:block;width:100%;height:48px;border:1.500px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;padding:3px 10px 0;margin:4px 0 10px}
 .tools{display:grid;grid-template-columns:1fr 150px;gap:8px;margin-top:14px}.tools input,.tools select{height:44px;border:1.500px solid var(--ink);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;padding:3px 10px 0}
 .list .none{padding:12px 20px}.actions{display:flex;gap:20px}.actions .link{font-size:15px}
 .bell{width:100%;min-height:48px;margin:6px 0;border:1.500px solid var(--ink);border-radius:6px;background:none;font-weight:700;padding-top:4px}.bell.main{background:var(--sign);color:#141414;border-color:#141414}.bell:disabled{opacity:.6}

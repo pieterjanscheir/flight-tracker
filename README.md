@@ -11,11 +11,13 @@ Live at https://flight-tracker.scheir.eu
 - **What's flying over me?** Planes within 100 km, nearest first, which way to look and how high.
 - **Worldwide lists:** every Airbus A380 or Boeing 747 in the air, military planes, and planes sending an emergency code.
 - **Ships:** by name anywhere in the world, or whatever is on the map, with the last 24 hours of their track. Private yachts are left out.
-- **Belgian trains:** departures and delays per station, connections between two stations, disruptions, and where a train is now.
+- **Train alerts:** a phone notification 15 minutes before your train leaves, and when it's late, canceled or changes platform.
+- **Belgian trains:** departures, arrivals and delays per station, connections between two stations, disruptions, and where a train is now.
 - **Space:** the ISS and Tiangong live, when you can see them from where you are, the next rocket launches, and a live map and forecast of the northern lights.
 - **Earthquakes:** worldwide, from the past day or week.
 - **Rain:** a button on the map shows the latest rain radar.
 - **Flight alerts:** a phone notification when a flight takes off and lands, even with the page closed. Set it up to two days ahead. Add a second one about 45 minutes before landing if you're picking someone up. On iPhone and iPad, add the site to the Home Screen first.
+- **Several flights in one link:** share your list, or make one yourself: `?flights=MS726,SN2093`.
 - **My flights, ships and trains:** saved in your browser and shown on the start page.
 - **Live map:** move it to see what's flying there, and tap a plane to follow it. The shaded part is where it's night.
 

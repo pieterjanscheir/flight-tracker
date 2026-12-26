@@ -295,7 +295,7 @@ function home() {
     mine.replaceChildren(...rows);
     timer = setTimeout(load, 60_000);
   })();
-  show(saved.length && [el('h2', { textContent: 'My flights' }), mine, el('div', { className: 'gap' })], el('h2', { textContent: 'Search, or tap any plane' }), el('p', { className: 'soft', textContent: 'Move the map to see what’s flying there now.' }),
+  show(saved.length && [el('div', { className: 'flight' }, el('h2', { textContent: 'My flights' }), el('button', { className: 'link', type: 'button', textContent: 'Share', onclick: e => shareLink('Follow these flights', `${location.origin}${location.pathname}?flights=${saved.join(',')}`, e.target) })), mine, el('div', { className: 'gap' })], el('h2', { textContent: 'Search, or tap any plane' }), el('p', { className: 'soft', textContent: 'Move the map to see what’s flying there now.' }),
     el('div', { className: 'chips' }, el('button', { type: 'button', className: 'main', textContent: 'What’s flying over me?', onclick: () => go({ near: 'me' }) })),
     el('h3', { textContent: 'In the air worldwide' }), chips(Object.entries(SKY).map(([k, s]) => ({ label: s.label, query: { show: k } }))),
     el('h3', { textContent: 'Not a plane' }), chips([{ label: 'Ships', query: { ship: '' } }, { label: 'Belgian trains', query: { train: '' } }, { label: 'Space stations', query: { space: 'iss' } }, { label: 'Rocket launches', query: { space: 'launches' } }, { label: 'Northern lights', query: { space: 'aurora' } }, { label: 'Earthquakes', query: { show: 'quakes' } }]),
@@ -326,6 +326,39 @@ function plainRow(p, right, below) {
   return el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go({ flight: p.callsign ?? p.reg }) },
     el('b', { textContent: nameOf(p) }), el('b', { textContent: right }), el('span', { textContent: a && b ? `${a.city} to ${b.city}` : [p.airline, p.type].filter(Boolean).join(', ') || 'Route unknown' }), el('span', { textContent: below })));
 }
+async function shareLink(title, url, button) {
+  try { if (navigator.share) await navigator.share({ title, url }); else { await navigator.clipboard.writeText(url); button.textContent = 'Link copied'; } } catch { /* closed */ }
+}
+
+// Several flights in one link, for example to follow a whole family.
+function groupView(list) {
+  const id = reset('sky');
+  onlyMatches = true; tab('flight'); $('number').value = ''; document.title = 'Follow these flights';
+  show(el('h2', { textContent: 'Looking for these flights…' }));
+  const add = el('button', { className: 'link', type: 'button', onclick: () => { for (const q of [...list].reverse()) if (!savedFlights().includes(q)) toggleSaved(q); label(); } });
+  const label = () => { const all = list.every(q => savedFlights().includes(q)); add.textContent = all ? 'In my flights' : 'Add all to my flights'; add.disabled = all; };
+  label();
+  let first = true;
+  (async function load() {
+    const found = await Promise.all(list.map(q => getJson(`api/flight?q=${encodeURIComponent(q)}`, 1).catch(() => null)));
+    if (id !== run) return;
+    const seen = [], ports = [];
+    for (const f of found) {
+      if (!f?.last) continue;
+      planes.set(f.last.hex, { ...f.last, callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg, kept: true });
+      seen.push(f.last); for (const c of f.leg ?? []) if (byIcao.has(c)) ports.push(byIcao.get(c));
+    }
+    matches = new Set(seen.map(p => p.hex));
+    setEnds([...new Set(ports)]);
+    const up = seen.filter(p => !p.onGround).length;
+    show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: `${list.length} ${list.length === 1 ? 'flight' : 'flights'}` }), el('p', { className: 'soft', textContent: `${up} in the air. Tap one for its details and alerts.` })), el('button', { className: 'link', type: 'button', textContent: 'Share', onclick: e => shareLink('Follow these flights', location.href, e.target) })),
+      el('div', { className: 'actions' }, add), el('ul', { className: 'list' }, found.map((f, i) => savedRow(list[i], f))));
+    if (first && seen.length) { first = false; fit([...seen, ...ports]); }
+    drawMap();
+    timer = setTimeout(load, 60_000);
+  })();
+}
+
 async function skyView(kind) {
   const id = reset('sky'), about = SKY[kind];
   onlyMatches = true;
@@ -382,6 +415,12 @@ function savedRow(q, f) {
   const p = f?.last, [a, b] = (f?.leg ?? []).map(c => byIcao.get(c));
   if (!p || !b) return el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go({ flight: q }) }, el('b', { textContent: f?.number ?? q }), el('b', { textContent: f ? p ? 'In the air' : 'Not seen' : '–' }), el('span', { textContent: f?.airline ?? '' }), el('span', { textContent: f ? '' : 'Can’t check right now' })));
   if (p.onGround) return plainRow({ ...f, callsign: q }, distance(p, b) < 12 ? 'Landed' : 'On the ground', b.city);
+  // Out of range: carry on from the last known speed, like the flight's own page does.
+  const age = (Date.now() - p.time) / 3600_000, gone = (p.speedKt ?? 0) * 1.852 * age, total = distance(p, b);
+  if (age > .05 && p.speedKt > 50) {
+    if (total - gone < 8) return plainRow({ ...f, callsign: q }, 'Probably landed', b.city);
+    return rowFor({ ...p, ...move(p, bearing(p, b), gone), time: Date.now(), callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg }, true);
+  }
   return rowFor({ ...p, callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg, kept: Date.now() - p.time > 120_000 }, true);
 }
 
@@ -393,7 +432,7 @@ function toggleThing(label, query) {
 
 // ---- Landing alerts
 const alerts = () => { try { return JSON.parse(localStorage.getItem('alerts')) ?? {}; } catch { return {}; } };
-const setAlertStored = (q, on, wait) => { const a = alerts(); if (on) a[q] = Date.now() + (wait ? 48 * 3600_000 : 0); else delete a[q]; try { localStorage.setItem('alerts', JSON.stringify(a)); } catch { /* private mode */ } };
+const setAlertStored = (q, on, wait) => { const a = alerts(); if (on) a[q] = Date.now() + (wait ? 48 * 3600_000 : 0); else delete a[q]; for (const k in a) if (Date.now() - a[k] > 48 * 3600_000) delete a[k]; try { localStorage.setItem('alerts', JSON.stringify(a)); } catch { /* private mode */ } };
 const hasAlert = q => Date.now() - (alerts()[q] ?? 0) < 30 * 3600_000;
 const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isApple = /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -407,12 +446,17 @@ async function checkAlert(q) {
   if (!res.ok) throw new Error(res.status);
   return res.json();
 }
-async function askAlert(q, zone, early, next) {
-  if (!canPush) return isApple ? 'On iPhone and iPad, alerts only work from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open Flights from there, search this flight and tap this button again.' : 'This browser can’t show alerts. Try Chrome, Edge, Firefox or Safari.';
+// Returns this device's push address, or a text that says why there is none.
+async function signUp() {
+  if (!canPush) return isApple ? 'On iPhone and iPad, alerts only work from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open Flights from there and tap this button again.' : 'This browser can’t show alerts. Try Chrome, Edge, Firefox or Safari.';
   if (await Notification.requestPermission() !== 'granted') return 'Notifications are blocked for this site. Allow them in your device’s settings, then try again.';
   const worker = await navigator.serviceWorker.ready, { key } = await getJson('api/alert', 2);
   const raw = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-  const subscription = await worker.pushManager.getSubscription() ?? await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+  return await worker.pushManager.getSubscription() ?? await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: raw });
+}
+async function askAlert(q, zone, early, next) {
+  const subscription = await signUp();
+  if (typeof subscription === 'string') return subscription;
   const res = await fetch('api/alert', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q, zone, early, next, subscription }) });
   const answer = await res.json().catch(() => ({}));
   if (!res.ok) return `${answer.error ?? 'The alert couldn’t be set'}.`;
@@ -420,6 +464,24 @@ async function askAlert(q, zone, early, next) {
   if (answer.wait) return `Alert set. You should get a test message now, another when it takes off${early ? ', one about 45 minutes before landing' : ''} and one when it lands. It’s watched for 48 hours, so set it no earlier than two days ahead.`;
   return `Alert set. You should get a test message now, ${early ? 'another about 45 minutes before landing, and one' : 'and another'} when it lands. You can close this page.`;
 }
+const trainAlerts = {
+  key: t => `train ${t.code} ${t.station} ${t.time}`,
+  has: t => hasAlert(trainAlerts.key(t)),
+  async set(train) {
+    const subscription = await signUp();
+    if (typeof subscription === 'string') return subscription;
+    const res = await fetch('api/alert', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ train, subscription }) }), answer = await res.json().catch(() => ({}));
+    if (!res.ok) return `${answer.error ?? 'The alert couldn’t be set'}.`;
+    setAlertStored(trainAlerts.key(train), true);
+    return 'Alert set. You should get a test message now, one 15 minutes before it leaves, and one if it’s late, canceled or changes platform. You can close this page.';
+  },
+  async cancel(train) {
+    const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (subscription && !(await fetch('api/alert', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ train, endpoint: subscription.endpoint }) })).ok) throw new Error('not canceled');
+    setAlertStored(trainAlerts.key(train), false);
+    return 'Alert canceled.';
+  },
+};
 async function cancelAlert(q) {
   const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
   if (subscription) {
@@ -693,7 +755,8 @@ function open() {
   const p = new URLSearchParams(location.search);
   const pick = k => { const list = (p.get(k) ?? '').toUpperCase().split(',').map(c => byCode.get(c) ?? byIcao.get(c)).filter(Boolean); return list.length ? choice(list) : null; };
   const f = (p.get('flight') ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10), a = pick('from'), b = pick('to');
-  if (f) flightView(f); else if (extra.open(p)) return; else if (p.has('near')) nearView(); else if (Object.hasOwn(SKY, p.get('show'))) skyView(p.get('show')); else if (a || b) routeView(a, b); else { document.title = 'Flight tracker'; home(); }
+  const group = [...new Set((p.get('flights') ?? '').toUpperCase().split(',').map(q => q.replace(/[^A-Z0-9-]/g, '').slice(0, 10)).filter(q => q.length > 1))].slice(0, 8);
+  if (f) flightView(f); else if (group.length) groupView(group); else if (extra.open(p)) return; else if (p.has('near')) nearView(); else if (Object.hasOwn(SKY, p.get('show'))) skyView(p.get('show')); else if (a || b) routeView(a, b); else { document.title = 'Flight tracker'; home(); }
 }
 function go(q) {
   const search = new URLSearchParams(q).toString().replaceAll('%2C', ',');
@@ -715,6 +778,6 @@ addEventListener('popstate', open);
 document.addEventListener('visibilitychange', () => !document.hidden && explore());
 setInterval(() => { if (!document.hidden && mode !== 'flight') drawMap(); }, 2000);
 setInterval(explore, 90_000);
-extra = others({ $, el, show, reset, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, keptThings, toggleThing, current: () => run, later: (fn, ms) => { timer = setTimeout(fn, ms); }, mapReady: () => mapReady });
+extra = others({ $, el, show, reset, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, keptThings, toggleThing, trainAlerts, current: () => run, later: (fn, ms) => { timer = setTimeout(fn, ms); }, mapReady: () => mapReady });
 open();
 started = true;

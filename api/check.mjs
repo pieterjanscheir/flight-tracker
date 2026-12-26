@@ -3,6 +3,7 @@ import { getCache } from '@vercel/functions';
 import { GET as getFlight } from './flight.mjs';
 import { airport, landing, minutesLeft, takeoffNews, tookOff } from '../lib/landing.mjs';
 import { send } from '../lib/push.mjs';
+import { boardEntry, trainNews } from '../lib/trains.mjs';
 import { names, read, remove, write } from '../lib/store.mjs';
 
 const HOURS = 3600_000;
@@ -27,6 +28,7 @@ export async function GET() {
   const worker = async () => {
     for (let next; (next = queue.shift());) {
       const [q, waiting] = next;
+      if (waiting[0].alert.train) { sent += await checkTrain(waiting).catch(err => { console.error(q, err.message); return 0; }); continue; }
       // Flights that haven't left yet are looked up every 3 minutes.
       if (Math.floor(Date.now() / 60_000) % 3 && waiting.every(w => w.alert.wait)) continue;
       try {
@@ -63,4 +65,22 @@ export async function GET() {
   };
   await Promise.all([worker(), worker(), worker()]);
   return done({ alerts: files.length, sent });
+}
+
+async function checkTrain(waiting) {
+  const { train } = waiting[0].alert, now = Date.now() / 1000;
+  // Every 5 minutes until 2 hours before departure, every minute after that.
+  if (train.time - now > 7200 && Math.floor(now / 60) % 5) return 0;
+  const t = await boardEntry(train);
+  const over = now > train.time + (t?.delay ?? 3600) + 90;
+  let sent = 0;
+  for (const { file, alert } of waiting) {
+    if (over) { await remove(file); continue; }
+    const news = t && trainNews(t, alert, now);
+    if (!news || !await read(file).catch(() => null)) continue; // nothing new, or canceled meanwhile
+    const ok = news.quiet || await send(alert.subscription, { title: news.title, body: news.body, url: `/?train=${train.code}&on=${train.station}&at=${train.time}`, tag: alert.q });
+    if (news.end || !ok) await remove(file); else await write(file, { ...alert, told: news.told });
+    if (!news.quiet) sent++;
+  }
+  return sent;
 }
