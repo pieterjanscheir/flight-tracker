@@ -38,6 +38,7 @@ No free service answers "what's flying from X to Y", so the page works it out. I
 - Positions come from volunteers' receivers, so planes over oceans and remote areas can be missing. The page then estimates the position and says so.
 - Some airlines fly under a callsign that differs from the ticket number (`BEL7XY` instead of `SN` and a number). Those are easier to find by route.
 - The route list is community data and can be out of date.
+- OpenSky, which supplies the path since takeoff, doesn't answer Vercel's servers. There, the path starts when someone first opens the flight. Run the tracker on your own computer to get the full path.
 - Arrival times are worked out from distance and speed. They are not the airline's estimate. Gates and delays need a paid service.
 
 ## Refresh the route list
