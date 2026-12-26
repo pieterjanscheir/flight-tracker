@@ -1,11 +1,12 @@
-// Notable planes anywhere in the world: jumbo jets, or any plane sending an emergency code.
+// Notable planes anywhere in the world: jumbo jets, military planes, or any plane sending an emergency code.
 import { getCache } from '@vercel/functions';
-import { bySquawk, byType } from '../lib/sources.mjs';
+import { bySquawk, byType, military } from '../lib/sources.mjs';
 import { describe } from '../lib/routes.mjs';
 
 const KINDS = {
   a380: () => byType('A388'),
   747: async () => [...await byType('B744'), ...await byType('B748')],
+  military,
   emergency: () => bySquawk('7700'),
 };
 

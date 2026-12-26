@@ -15,5 +15,18 @@
       "path": "/api/check",
       "schedule": "* * * * *"
     }
+  ],
+  "redirects": [
+    {
+      "source": "/:path((?!api/|sw\\.js).*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "flight-tracker-rust-beta.vercel.app"
+        }
+      ],
+      "destination": "https://flight-tracker.scheir.eu/:path",
+      "permanent": true
+    }
   ]
 }

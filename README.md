@@ -1,12 +1,18 @@
 # Flight tracker
 
-See what's flying between two airports right now, or follow any flight live on a map.
+See what's flying between two airports right now, or follow any flight live on a map. It also follows ships, Belgian trains and space stations.
+
+Live at https://flight-tracker.scheir.eu
 
 - **Route search:** "What's flying from Brussels to Cairo right now?" Leave one side empty to see everything leaving or heading to an airport.
 - **Flight search:** by flight number (`MS726`), callsign (`MSR726`) or registration (`SU-GEJ`).
 - **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
 - **What's flying over me?** Planes within 100 km, nearest first, and which way to look.
-- **Worldwide lists:** every Airbus A380 or Boeing 747 in the air, and planes sending an emergency code.
+- **Worldwide lists:** every Airbus A380 or Boeing 747 in the air, military planes, and planes sending an emergency code.
+- **Ships:** about 3,900 around Norway and in the Baltic near Finland, by name or type. Private yachts are left out.
+- **Belgian trains:** departures and delays per station, and where a train is now.
+- **Space stations:** the ISS and Tiangong live, and when you can see them from where you are.
+- **Rain:** a button on the map shows the latest rain radar.
 - **Landing alert:** a phone notification when a flight lands, even with the page closed. On iPhone and iPad, add the site to the Home Screen first.
 - **My flights:** saved in your browser and shown on the start page.
 - **Live map:** move it to see what's flying there, and tap a plane to follow it. The shaded part is where it's night.
@@ -35,9 +41,12 @@ No free service answers "what's flying from X to Y", so the page works it out. I
 | `api/route.mjs` | Callsigns known on a route, or the airports one airport has routes with |
 | `api/sky.mjs` | Worldwide lists |
 | `api/alert.mjs`, `api/check.mjs` | Landing alerts: signing up, and the check that runs every minute |
+| `api/ships.mjs` | Ships, combined from Norway and Finland |
+| `api/space.mjs` | Orbits of the space stations |
 | `lib/sources.mjs` | Calls to the live services, within their limits |
 | `lib/routes.mjs` | Route list, flight numbers and callsigns |
-| `public/` | The page |
+| `public/app.js` | The page: planes, map and navigation |
+| `public/others.js` | Ships, trains, space stations and rain |
 
 ## Limits
 
@@ -45,6 +54,8 @@ No free service answers "what's flying from X to Y", so the page works it out. I
 - Some airlines fly under a callsign that differs from the ticket number (`BEL7XY` instead of `SN` and a number). Those are easier to find by route.
 - The route list is community data and can be out of date.
 - OpenSky, which supplies the path since takeoff, doesn't answer Vercel's servers. There, the path starts when someone first opens the flight. Run the tracker on your own computer to get the full path.
+- No free service without an account covers ships near Belgium.
+- Belgian trains don't share a live location. Their place on the map is worked out from the timetable and the delay.
 - Arrival times are worked out from distance and speed. They are not the airline's estimate. Gates and delays need a paid service.
 
 ## Landing alerts
@@ -71,6 +82,10 @@ node scripts/build-data.mjs standing-data airports.csv
 - Flown paths: [OpenSky Network](https://opensky-network.org)
 - Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) and [adsbdb](https://www.adsbdb.com)
 - Airports: [OurAirports](https://ourairports.com)
+- Ships: [Kystverket](https://kystdatahuset.no) (NLOD) and [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/) (CC BY 4.0)
+- Trains: [iRail](https://irail.be)
+- Orbits: [CelesTrak](https://celestrak.org), worked out with [satellite.js](https://github.com/shashwatak/satellite-js)
+- Rain: [RainViewer](https://www.rainviewer.com)
 - Weather: [Open-Meteo](https://open-meteo.com)
 - Map: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org), data from [OpenStreetMap](https://www.openstreetmap.org/copyright)
 - Artifact map: [Natural Earth](https://www.naturalearthdata.com)

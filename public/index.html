@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Flight tracker</title>
-<meta name="description" content="See what's flying between two airports right now, or follow any flight live on a map.">
+<meta name="description" content="Follow flights, ships, Belgian trains and space stations live on a map.">
 <meta name="theme-color" content="#ffd000">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%23ffd000'/%3E%3Cpath d='M12 3c-.7 0-1.200 1-1.200 2.300v4L4 13.500v1.700l6.800-2v4L8.600 19v1.200L12 19.300l3.400.900V19l-2.200-1.800v-4l6.800 2v-1.700l-6.800-4.200v-4C13.200 4 12.700 3 12 3z'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.json">
@@ -20,6 +20,9 @@
     <div class="modes"><div role="tablist" aria-label="Search by" class="tabs">
       <button id="tab-route" role="tab" aria-selected="true" aria-controls="form-route">Route</button>
       <button id="tab-flight" role="tab" aria-selected="false" aria-controls="form-flight">Flight</button>
+      <button id="tab-ship" role="tab" aria-selected="false" aria-controls="form-ship">Ship</button>
+      <button id="tab-train" role="tab" aria-selected="false" aria-controls="form-train">Train</button>
+      <button id="tab-space" role="tab" aria-selected="false" aria-controls="form-space">Space</button>
     </div><a id="home" class="home" href="./">Home</a></div>
     <form id="form-route" role="tabpanel" aria-labelledby="tab-route" autocomplete="off">
       <h1>What’s flying</h1>
@@ -35,9 +38,23 @@
       <div class="field"><label for="number">number, callsign or registration</label><input id="number" placeholder="MS726" autocapitalize="characters" spellcheck="false" enterkeyhint="search"></div>
       <button class="go">right now?</button>
     </form>
+    <form id="form-ship" role="tabpanel" aria-labelledby="tab-ship" autocomplete="off" hidden>
+      <h1>What’s sailing</h1>
+      <div class="field"><label for="ship">name of the ship</label><input id="ship" placeholder="All ships" spellcheck="false" enterkeyhint="search"></div>
+      <button class="go">right now?</button>
+    </form>
+    <form id="form-train" role="tabpanel" aria-labelledby="tab-train" autocomplete="off" hidden>
+      <h1>Where is my train</h1>
+      <div class="field"><label for="train">station or train number</label><input id="train" list="stations" placeholder="Leuven or IC 1518" spellcheck="false" enterkeyhint="search"><datalist id="stations"></datalist></div>
+      <button class="go">right now?</button>
+    </form>
+    <form id="form-space" role="tabpanel" aria-labelledby="tab-space" hidden>
+      <h1>What’s in space</h1>
+      <div class="craft"><button type="button" data-craft="iss">ISS</button><button type="button" data-craft="tiangong">Tiangong</button></div>
+    </form>
   </header>
   <section id="view" aria-live="polite"></section>
-  <footer>Positions from <a href="https://adsb.fi">adsb.fi</a> and <a href="https://adsb.lol">adsb.lol</a>, flown paths from <a href="https://opensky-network.org">OpenSky</a>, routes from <a href="https://github.com/vradarserver/standing-data">Virtual Radar Server</a> and <a href="https://www.adsbdb.com">adsbdb</a>, weather from <a href="https://open-meteo.com">Open-Meteo</a>. Not for navigation.</footer>
+  <footer>Positions from <a href="https://adsb.fi">adsb.fi</a> and <a href="https://adsb.lol">adsb.lol</a>, flown paths from <a href="https://opensky-network.org">OpenSky</a>, routes from <a href="https://github.com/vradarserver/standing-data">Virtual Radar Server</a> and <a href="https://www.adsbdb.com">adsbdb</a>, weather from <a href="https://open-meteo.com">Open-Meteo</a>, ships from <a href="https://kystdatahuset.no">Kystverket</a> (NLOD) and <a href="https://www.digitraffic.fi/en/">Fintraffic / digitraffic.fi</a> (CC BY 4.0), trains from <a href="https://irail.be">iRail</a>, orbits from <a href="https://celestrak.org">CelesTrak</a>, rain from <a href="https://www.rainviewer.com">RainViewer</a>. Not for navigation.</footer>
 </main>
 <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
 <script type="module" src="app.js"></script>
