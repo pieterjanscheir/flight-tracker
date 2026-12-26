@@ -2,10 +2,13 @@
 
 See what's flying between two airports right now, or follow any flight live on a map.
 
-- **Route search:** "What's flying from Brussels to Cairo right now?" Leave one side empty to see planes near an airport.
+- **Route search:** "What's flying from Brussels to Cairo right now?" Leave one side empty to see everything leaving or heading to an airport.
 - **Flight search:** by flight number (`MS726`), callsign (`MSR726`) or registration (`SU-GEJ`).
 - **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
-- **Live map:** move it to see what's flying there, and tap a plane to follow it.
+- **What's flying over me?** Planes within 100 km, nearest first, and which way to look.
+- **Worldwide lists:** every Airbus A380 or Boeing 747 in the air, and planes sending an emergency code.
+- **My flights:** saved in your browser and shown on the start page.
+- **Live map:** move it to see what's flying there, and tap a plane to follow it. The shaded part is where it's night.
 
 Every search has its own link, such as `/?flight=MS726` or `/?from=BRU&to=CAI`.
 
@@ -22,13 +25,14 @@ Open http://localhost:4726. On Vercel, every push to `main` deploys it.
 
 ## How it works
 
-No free service answers "what's flying from X to Y", so the page works it out. It looks up every plane in circles along the way, matches each callsign to a list of about 620,000 known routes, and drops matches whose position or heading doesn't fit.
+No free service answers "what's flying from X to Y", so the page works it out. It looks up every plane in circles along the way, matches each callsign to a list of about 620,000 known routes, and drops matches whose position or heading doesn't fit. One lookup covers 250 nautical miles (about 460 km) around a point. With only one airport given, it checks up to 24 areas, chosen to cover as many of that airport's known routes as possible.
 
 | Part | What it does |
 |---|---|
 | `api/area.mjs` | Planes within 250 nautical miles of a point, with their route |
 | `api/flight.mjs` | One flight: position, path since takeoff, route |
-| `api/route.mjs` | Callsigns known on a route |
+| `api/route.mjs` | Callsigns known on a route, or the airports one airport has routes with |
+| `api/sky.mjs` | Worldwide lists |
 | `lib/sources.mjs` | Calls to the live services, within their limits |
 | `lib/routes.mjs` | Route list, flight numbers and callsigns |
 | `public/` | The page |

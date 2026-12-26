@@ -3,8 +3,8 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const PORT = process.env.PORT ?? 4726;
-const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/airports.json': ['airports.json', 'application/json'] };
-const API = new Set(['area', 'flight', 'route']);
+const FILES = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript'], '/style.css': ['style.css', 'text/css'], '/manifest.json': ['manifest.json', 'application/json'], '/icon.png': ['icon.png', 'image/png'], '/airports.json': ['airports.json', 'application/json'] };
+const API = new Set(['area', 'flight', 'route', 'sky']);
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`), api = url.pathname.match(/^\/api\/(\w+)$/)?.[1];

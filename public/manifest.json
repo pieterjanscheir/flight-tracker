@@ -1,0 +1,15 @@
+{
+  "name": "Flight tracker",
+  "short_name": "Flights",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffd000",
+  "theme_color": "#ffd000",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
