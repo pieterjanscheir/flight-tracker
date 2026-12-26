@@ -350,7 +350,7 @@ function groupView(list) {
     }
     matches = new Set(seen.map(p => p.hex));
     setEnds([...new Set(ports)]);
-    const up = seen.filter(p => !p.onGround).length;
+    const up = found.filter(f => f?.last && !f.last.onGround && !probablyLanded(f.last, byIcao.get(f.leg?.[1]))).length;
     show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: `${list.length} ${list.length === 1 ? 'flight' : 'flights'}` }), el('p', { className: 'soft', textContent: `${up} in the air. Tap one for its details and alerts.` })), el('button', { className: 'link', type: 'button', textContent: 'Share', onclick: e => shareLink('Follow these flights', location.href, e.target) })),
       el('div', { className: 'actions' }, add), el('ul', { className: 'list' }, found.map((f, i) => savedRow(list[i], f))));
     if (first && seen.length) { first = false; fit([...seen, ...ports]); }
@@ -411,16 +411,15 @@ function toggleSaved(q) {
   const list = savedFlights(), next = list.includes(q) ? list.filter(x => x !== q) : [q, ...list].slice(0, 8);
   try { localStorage.setItem('saved', JSON.stringify(next)); } catch { /* private mode */ }
 }
+const flownSince = p => (p.speedKt ?? 0) * 1.852 * (Date.now() - p.time) / 3600_000;
+const probablyLanded = (p, to) => Boolean(to && Date.now() - p.time > 180_000 && p.speedKt > 50 && distance(p, to) - flownSince(p) < 8);
 function savedRow(q, f) {
   const p = f?.last, [a, b] = (f?.leg ?? []).map(c => byIcao.get(c));
   if (!p || !b) return el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go({ flight: q }) }, el('b', { textContent: f?.number ?? q }), el('b', { textContent: f ? p ? 'In the air' : 'Not seen' : '–' }), el('span', { textContent: f?.airline ?? '' }), el('span', { textContent: f ? '' : 'Can’t check right now' })));
   if (p.onGround) return plainRow({ ...f, callsign: q }, distance(p, b) < 12 ? 'Landed' : 'On the ground', b.city);
   // Out of range: carry on from the last known speed, like the flight's own page does.
-  const age = (Date.now() - p.time) / 3600_000, gone = (p.speedKt ?? 0) * 1.852 * age, total = distance(p, b);
-  if (age > .05 && p.speedKt > 50) {
-    if (total - gone < 8) return plainRow({ ...f, callsign: q }, 'Probably landed', b.city);
-    return rowFor({ ...p, ...move(p, bearing(p, b), gone), time: Date.now(), callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg }, true);
-  }
+  if (probablyLanded(p, b)) return plainRow({ ...f, callsign: q }, 'Probably landed', b.city);
+  if (Date.now() - p.time > 180_000 && p.speedKt > 50) return rowFor({ ...p, ...move(p, bearing(p, b), flownSince(p)), time: Date.now(), callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg }, true);
   return rowFor({ ...p, callsign: f.callsign, number: f.number, airline: f.airline, leg: f.leg, kept: Date.now() - p.time > 120_000 }, true);
 }
 
