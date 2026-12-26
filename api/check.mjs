@@ -15,7 +15,7 @@ export async function GET() {
   await cache.set('alerts-busy', true, { ttl: 45 });
 
   const files = await names('alerts');
-  if (!files.length) { await cache.set('alerts-idle', true, { ttl: 600 }); return done({ alerts: 0 }); }
+  if (!files.length) { await cache.set('alerts-idle', true, { ttl: 200 }); return done({ alerts: 0 }); }
   const byFlight = new Map();
   for (const file of files) {
     const alert = await read(file).catch(() => null);
