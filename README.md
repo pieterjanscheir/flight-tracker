@@ -14,19 +14,23 @@ Open http://localhost:4726. Other devices on the same network can open it too, a
 
 ## How it works
 
-- `server.mjs` asks [adsb.lol](https://adsb.lol) for the plane's position every 45 seconds and serves the page. Browsers can't call that API directly, and it allowed 500 requests a day per address when this was written (December 2026), so all viewers share one request.
-- `index.html` shows the map. Between updates it moves the plane along at its last known speed.
+- `lib/flight.mjs` asks [adsb.lol](https://adsb.lol) for the plane's position every 45 seconds, and `server.mjs` serves the page. Browsers can't call that API directly, and it allowed 500 requests a day per address when this was written (December 2026), so all viewers share one request.
+- `public/index.html` shows the map. Between updates it moves the plane along at its last known speed.
 - Coverage depends on volunteers' ground receivers. When the signal is lost, the page shows an estimated position and says so.
 - The arrival time is worked out from distance and speed. It is not the airline's estimate.
 
 The server stops checking once the plane is seen on the ground in Cairo. The flight's data is kept in `state.json`; delete that file to start again.
 
+## Vercel version
+
+`api/flight.mjs` does the server's job on Vercel, and every push to `main` deploys it. It looks up the plane only while someone has the page open, so the flown path has gaps for the time nobody was watching. The data sits in Vercel's runtime cache, which can be cleared at any time. `lib/start.json` is the path recorded on 26 December 2026; it is ignored once it is 8 hours old.
+
 ## Track another flight
 
 The flight is written into the code:
 
-- `server.mjs`: `CALLSIGN` (the callsign, such as `MSR726`, not the ticket number `MS726`) and `DEST`
-- `index.html`: the `BRU` and `CAI` coordinates, and the names and time zones in the text
+- `lib/flight.mjs`: `CALLSIGN` (the callsign, such as `MSR726`, not the ticket number `MS726`) and `DEST`
+- `public/index.html`: the `BRU` and `CAI` coordinates, and the names and time zones in the text
 
 ## Claude artifact version
 

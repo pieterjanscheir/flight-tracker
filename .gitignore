@@ -3,3 +3,4 @@ node_modules/
 # Saved flight data, written while running
 state.json
 sent.json
+.vercel/
