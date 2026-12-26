@@ -72,10 +72,10 @@ async function checkTrain(waiting) {
   // Every 5 minutes until 2 hours before departure, every minute after that.
   if (train.time - now > 7200 && Math.floor(now / 60) % 5) return 0;
   const t = await boardEntry(train);
-  const over = now > train.time + (t?.delay ?? 3600) + 90;
   let sent = 0;
   for (const { file, alert } of waiting) {
-    if (over) { await remove(file); continue; }
+    // A train disappears from the board once it has left.
+    if (now > train.time + (t ? t.delay + 90 : alert.told.delay + 900)) { await remove(file); continue; }
     const news = t && trainNews(t, alert, now);
     if (!news || !await read(file).catch(() => null)) continue; // nothing new, or canceled meanwhile
     const ok = news.quiet || await send(alert.subscription, { title: news.title, body: news.body, url: `/?train=${train.code}&on=${train.station}&at=${train.time}`, tag: alert.q });
