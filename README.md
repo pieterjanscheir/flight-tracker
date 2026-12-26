@@ -1,48 +1,63 @@
 # Flight tracker
 
-Follow a single flight live on a map, with its altitude, speed, distance to go and a rough arrival time. It is set up for EgyptAir MS726 from Brussels to Cairo.
+See what's flying between two airports right now, or follow any flight live on a map.
+
+- **Route search:** "What's flying from Brussels to Cairo right now?" Leave one side empty to see planes near an airport.
+- **Flight search:** by flight number (`MS726`), callsign (`MSR726`) or registration (`SU-GEJ`).
+- **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
+- **Live map:** move it to see what's flying there, and tap a plane to follow it.
+
+Every search has its own link, such as `/?flight=MS726` or `/?from=BRU&to=CAI`.
 
 ## Run it
 
-You need Node 20 or later. There is nothing to install.
-
-```bash
-npm start
-```
-
-Open http://localhost:4726. Other devices on the same network can open it too, at your computer's network address.
-
-## How it works
-
-- `lib/flight.mjs` asks [adsb.lol](https://adsb.lol) for the plane's position every 45 seconds, and `server.mjs` serves the page. Browsers can't call that API directly, and it allowed 500 requests a day per address when this was written (December 2026), so all viewers share one request.
-- `public/index.html` shows the map. Between updates it moves the plane along at its last known speed.
-- Coverage depends on volunteers' ground receivers. When the signal is lost, the page shows an estimated position and says so.
-- The arrival time is worked out from distance and speed. It is not the airline's estimate.
-
-The server stops checking once the plane is seen on the ground in Cairo. The flight's data is kept in `state.json`; delete that file to start again.
-
-## Vercel version
-
-`api/flight.mjs` does the server's job on Vercel, and every push to `main` deploys it. It looks up the plane only while someone has the page open, so the flown path has gaps for the time nobody was watching. The data sits in Vercel's runtime cache, which can be cleared at any time. `lib/start.json` is the path recorded on 26 December 2026; it is ignored once it is 8 hours old.
-
-## Track another flight
-
-The flight is written into the code:
-
-- `lib/flight.mjs`: `CALLSIGN` (the callsign, such as `MSR726`, not the ticket number `MS726`) and `DEST`
-- `public/index.html`: the `BRU` and `CAI` coordinates, and the names and time zones in the text
-
-## Claude artifact version
-
-`artifact/` holds a version that runs as a Claude artifact. An artifact can't load map tiles or contact the flight API, so it has its own drawn map and reads positions from the artifact's database, in the `positions` collection. `next-update.mjs` prints the next position to write there; the tracker must be running.
-
-To redraw the map:
+You need Node 20.10 or later.
 
 ```bash
 npm install
-npm run build:map
+npm start
 ```
+
+Open http://localhost:4726. On Vercel, every push to `main` deploys it.
+
+## How it works
+
+No free service answers "what's flying from X to Y", so the page works it out. It looks up every plane in circles along the way, matches each callsign to a list of about 620,000 known routes, and drops matches whose position or heading doesn't fit.
+
+| Part | What it does |
+|---|---|
+| `api/area.mjs` | Planes within 250 nautical miles of a point, with their route |
+| `api/flight.mjs` | One flight: position, path since takeoff, route |
+| `api/route.mjs` | Callsigns known on a route |
+| `lib/sources.mjs` | Calls to the live services, within their limits |
+| `lib/routes.mjs` | Route list, flight numbers and callsigns |
+| `public/` | The page |
+
+## Limits
+
+- Positions come from volunteers' receivers, so planes over oceans and remote areas can be missing. The page then estimates the position and says so.
+- Some airlines fly under a callsign that differs from the ticket number (`BEL7XY` instead of `SN` and a number). Those are easier to find by route.
+- The route list is community data and can be out of date.
+- Arrival times are worked out from distance and speed. They are not the airline's estimate. Gates and delays need a paid service.
+
+## Refresh the route list
+
+```bash
+git clone --depth 1 https://github.com/vradarserver/standing-data.git
+curl -O https://davidmegginson.github.io/ourairports-data/airports.csv
+node scripts/build-data.mjs standing-data airports.csv
+```
+
+## Claude artifact version
+
+`artifact/` holds an earlier version, for MS726 only, that runs as a Claude artifact. `next-update.mjs` prints the next position for its database while the tracker is running. To redraw its map, run `npm run build:map`.
 
 ## Credits
 
-Flight data from [adsb.lol](https://adsb.lol) ([ODbL](https://opendatacommons.org/licenses/odbl/)). Map tiles © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Country shapes from [Natural Earth](https://www.naturalearthdata.com) through [world-atlas](https://github.com/topojson/world-atlas).
+- Positions: [adsb.fi](https://adsb.fi) (personal, non-commercial use only) and [adsb.lol](https://adsb.lol)
+- Flown paths: [OpenSky Network](https://opensky-network.org)
+- Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) and [adsbdb](https://www.adsbdb.com)
+- Airports: [OurAirports](https://ourairports.com)
+- Weather: [Open-Meteo](https://open-meteo.com)
+- Map: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org), data from [OpenStreetMap](https://www.openstreetmap.org/copyright)
+- Artifact map: [Natural Earth](https://www.naturalearthdata.com)

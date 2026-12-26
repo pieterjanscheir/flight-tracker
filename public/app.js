@@ -1,0 +1,434 @@
+const $ = id => document.getElementById(id);
+const RAD = Math.PI / 180;
+const el = (tag, props = {}, ...kids) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...kids.flat().filter(k => k != null && k !== false));
+  return node;
+};
+const svg = markup => { const t = document.createElement('template'); t.innerHTML = markup; return t.content.firstChild; };
+
+// ---- Geography
+function distance(a, b) {
+  const h = Math.sin((b.lat - a.lat) * RAD / 2) ** 2 + Math.cos(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.sin((b.lon - a.lon) * RAD / 2) ** 2;
+  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function bearing(a, b) {
+  const d = (b.lon - a.lon) * RAD;
+  return (Math.atan2(Math.sin(d) * Math.cos(b.lat * RAD), Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos(d)) / RAD + 360) % 360;
+}
+function move(a, deg, km) {
+  const d = km / 6371, t = deg * RAD, la = a.lat * RAD;
+  const lat = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(t));
+  const lon = a.lon + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(lat)) / RAD;
+  return { lat: lat / RAD, lon: (lon + 540) % 360 - 180 };
+}
+function direct(a, b, steps = 60) {
+  const points = [a];
+  let at = a, step = distance(a, b) / steps;
+  for (let i = 1; i < steps; i++) points.push(at = move(at, bearing(at, b), step));
+  return [...points, b];
+}
+// Lines that cross the date line need longitudes that keep counting past 180.
+function coords(points) {
+  let last = null;
+  return points.map(p => {
+    let lon = p.lon;
+    if (last != null) { while (lon - last > 180) lon -= 360; while (lon - last < -180) lon += 360; }
+    last = lon;
+    return [lon, p.lat];
+  });
+}
+
+// ---- Airports
+const airports = (await fetch('airports.json').then(r => r.json())).map(([code, icao, name, city, country, lat, lon, use]) => ({ code, icao, name, city: city || name, country, lat, lon, use }));
+const byIcao = new Map(airports.map(a => [a.icao, a])), byCode = new Map(airports.map(a => [a.code, a]));
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+airports.forEach(a => { a.find = plain(`${a.city} ${a.name}`); a.cityKey = `${plain(a.city)}|${a.country}`; });
+const countries = new Intl.DisplayNames(['en'], { type: 'region' });
+const country = c => { try { return countries.of(c); } catch { return c; } };
+const cityGroup = a => airports.filter(b => b.cityKey === a.cityKey && b.use > 20);
+const choice = list => ({ list, codes: list.map(a => a.code), name: list[0].city, label: list.length > 1 ? `${list[0].city} (all airports)` : `${list[0].city} (${list[0].code})` });
+
+function searchAirports(text) {
+  const q = plain(text.trim());
+  if (!q) return [];
+  const score = a => a.code.toLowerCase() === q ? 5 : a.icao.toLowerCase() === q ? 4 : a.find.startsWith(q) ? 3 : a.find.includes(` ${q}`) ? 2 : 0;
+  const hits = airports.map(a => [score(a), a]).filter(([s]) => s).sort((x, y) => y[0] - x[0] || y[1].use - x[1].use).slice(0, 7).map(([, a]) => a);
+  const options = hits.map(a => choice([a]));
+  if (hits[0] && hits[0].code.toLowerCase() !== q) {
+    const group = cityGroup(hits[0]);
+    if (group.length > 1) options.unshift(choice(group));
+  }
+  return options;
+}
+
+function picker(id) {
+  const input = $(id), list = $(`${id}-list`);
+  let options = [], active = 0, value = null;
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); };
+  const set = v => { value = v; input.value = v?.label ?? ''; close(); };
+  function draw() {
+    list.replaceChildren(...options.map((o, i) => {
+      const a = o.list[0], many = o.list.length > 1;
+      const item = el('li', { id: `${id}-${i}`, role: 'option' }, el('b', { textContent: many ? 'All' : a.code }), el('span', {}, many ? `${a.city}, all airports` : a.city, el('small', { textContent: many ? o.codes.join(', ') : `${a.name}, ${country(a.country)}` })));
+      item.setAttribute('aria-selected', i === active);
+      item.onpointerdown = e => { e.preventDefault(); set(o); };
+      return item;
+    }));
+    list.hidden = !options.length;
+    input.setAttribute('aria-expanded', String(!!options.length));
+    if (options.length) { input.setAttribute('aria-activedescendant', `${id}-${active}`); list.children[active].scrollIntoView({ block: 'nearest' }); }
+  }
+  input.oninput = () => { value = null; active = 0; options = searchAirports(input.value); draw(); };
+  input.onfocus = () => input.select();
+  input.onblur = () => { if (!value && input.value.trim()) set(searchAirports(input.value)[0] ?? null); close(); };
+  input.onkeydown = e => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length; draw(); }
+    else if (e.key === 'Enter') { e.preventDefault(); set(options[active]); if (id === 'from') $('to').focus(); }
+    else if (e.key === 'Escape') close();
+  };
+  return { set, get: () => { if (!value && input.value.trim()) set(searchAirports(input.value)[0] ?? null); return value; } };
+}
+const from = picker('from'), to = picker('to');
+
+// ---- Formatting
+const num = n => Math.round(n).toLocaleString('en-GB');
+const clock = (t, zone) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(t);
+const duration = min => { min = Math.max(0, Math.round(min)); const h = Math.floor(min / 60); return h ? `${h} h ${String(min % 60).padStart(2, '0')} min` : `${min} min`; };
+const ago = s => s < 90 ? `${Math.max(1, Math.round(s))} seconds` : duration(s / 60);
+const compass = d => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(d / 45) % 8];
+const nameOf = f => f.number ?? f.callsign ?? f.reg ?? 'Unknown flight';
+const WEATHER = [[0, 'clear'], [2, 'partly cloudy'], [3, 'cloudy'], [48, 'fog'], [57, 'drizzle'], [67, 'rain'], [77, 'snow'], [82, 'showers'], [86, 'snow showers'], [99, 'thunderstorm']];
+
+// ---- Map
+const dark = matchMedia('(prefers-color-scheme: dark)');
+const styleUrl = () => `https://tiles.openfreemap.org/styles/${dark.matches ? 'dark' : 'positron'}`;
+let map = null, mapReady = false;
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const planes = new Map(); // hex -> latest position, for everything drawn on the map
+let mode = 'home', flight = null, matches = new Set(), ends = [], detailPos = null;
+
+function planeImage(fill, line) {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.scale(64 / 24, 64 / 24);
+  const p = new Path2D('M12 1.500c-.8 0-1.400 1.200-1.400 2.800v4.500L1.800 14.200v1.900l8.800-2.500v5l-2.700 2v1.400L12 20.900l4.100 1.100v-1.400l-2.700-2v-5l8.800 2.500v-1.900l-8.800-5.400V4.300c0-1.600-.6-2.800-1.400-2.800z');
+  g.lineJoin = 'round'; g.lineWidth = 2.4; g.strokeStyle = line; g.stroke(p); g.fillStyle = fill; g.fill(p);
+  return g.getImageData(0, 0, 64, 64);
+}
+function setupLayers() {
+  const ink = dark.matches ? '#f5f2e8' : '#141414', back = dark.matches ? '#141414' : '#fff';
+  map.setProjection({ type: 'globe' });
+  map.addImage('plane', planeImage(dark.matches ? '#b5b2a6' : '#55534b', back), { pixelRatio: 2 });
+  map.addImage('plane-on', planeImage('#ffd000', '#141414'), { pixelRatio: 2 });
+  for (const id of ['ahead', 'flown', 'ends', 'planes']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'ahead', type: 'line', source: 'ahead', layout: { 'line-cap': 'round' }, paint: { 'line-color': ink, 'line-width': 2, 'line-dasharray': [.1, 3] } });
+  map.addLayer({ id: 'flown-edge', type: 'line', source: 'flown', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#141414', 'line-width': 7 } });
+  map.addLayer({ id: 'flown', type: 'line', source: 'flown', layout: { 'line-join': 'round', 'line-cap': 'round' }, paint: { 'line-color': '#ffd000', 'line-width': 4 } });
+  map.addLayer({ id: 'ends', type: 'circle', source: 'ends', paint: { 'circle-radius': 6, 'circle-color': '#ffd000', 'circle-stroke-color': '#141414', 'circle-stroke-width': 3 } });
+  map.addLayer({ id: 'ends-name', type: 'symbol', source: 'ends', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-offset': [0, 1], 'text-anchor': 'top', 'text-allow-overlap': true }, paint: { 'text-color': ink, 'text-halo-color': back, 'text-halo-width': 2 } });
+  map.addLayer({ id: 'planes', type: 'symbol', source: 'planes', layout: {
+    'icon-image': ['case', ['get', 'on'], 'plane-on', 'plane'], 'icon-size': ['case', ['get', 'on'], 1.25, .62], 'icon-rotate': ['get', 'track'], 'icon-rotation-alignment': 'map',
+    'icon-allow-overlap': true, 'icon-ignore-placement': true, 'symbol-sort-key': ['case', ['get', 'on'], 1, 0],
+    'text-field': ['case', ['get', 'on'], ['get', 'name'], ''], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true,
+  }, paint: { 'icon-opacity': ['get', 'show'], 'text-color': ink, 'text-halo-color': back, 'text-halo-width': 2 } });
+  mapReady = true;
+  drawMap();
+}
+try {
+  map = new maplibregl.Map({ container: 'map', style: styleUrl(), center: [8, 48], zoom: innerWidth < 760 ? 3.6 : 4.6, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false });
+  map.touchZoomRotate.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+  map.on('style.load', setupLayers);
+  dark.addEventListener('change', () => { mapReady = false; map.setStyle(styleUrl()); });
+  map.on('moveend', explore);
+  map.on('click', e => {
+    const box = [[e.point.x - 12, e.point.y - 12], [e.point.x + 12, e.point.y + 12]];
+    const hits = mapReady ? map.queryRenderedFeatures(box, { layers: ['planes'] }) : [];
+    const hit = hits.find(f => f.properties.on) ?? hits[0], plane = hit && planes.get(hit.properties.hex);
+    if (plane) go({ flight: plane.callsign });
+  });
+  map.on('mousemove', 'planes', () => map.getCanvas().style.cursor = 'pointer');
+  map.on('mouseleave', 'planes', () => map.getCanvas().style.cursor = '');
+} catch (err) { console.error(err); $('map').textContent = 'The map can’t be shown in this browser.'; }
+
+const estimate = (p, now) => {
+  const km = p.onGround || !(p.speedKt > 50) ? 0 : p.speedKt * 1.852 * Math.max(0, now - p.time) / 3600_000;
+  return km && p.track != null ? move(p, p.track, km) : p;
+};
+function drawMap() {
+  if (!mapReady) return;
+  const now = Date.now(), features = [];
+  for (const [hex, p] of planes) {
+    if (now - p.time > 4 * 60_000) { planes.delete(hex); continue; }
+    if (flight?.last?.hex === hex) continue;
+    const at = estimate(p, now), on = mode === 'route' && matches.has(hex);
+    features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [at.lon, at.lat] }, properties: { hex, on, name: nameOf(p), track: p.track ?? 0, show: mode === 'home' || on ? 1 : .35 } });
+  }
+  if (detailPos) features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [detailPos.lon, detailPos.lat] }, properties: { hex: flight.last.hex, on: true, name: nameOf(flight), track: detailPos.track, show: detailPos.guess ? .6 : 1 } });
+  map.getSource('planes').setData({ type: 'FeatureCollection', features });
+}
+const setLine = (id, points) => mapReady && map.getSource(id).setData(points.length > 1 ? { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords(points) } } : EMPTY);
+function setEnds(list) {
+  ends = list;
+  if (mapReady) map.getSource('ends').setData({ type: 'FeatureCollection', features: list.map(a => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [a.lon, a.lat] }, properties: { name: a.city } })) });
+}
+function fit(points) {
+  if (!map || points.length < 2) return;
+  const c = coords(points), box = c.reduce((b, p) => b.extend(p), new maplibregl.LngLatBounds(c[0], c[0]));
+  map.fitBounds(box, { padding: 56, maxZoom: 8, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1200 });
+}
+
+// ---- Data
+async function getJson(url, tries = 3) {
+  for (let i = 0; ; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(35_000) });
+      if (!res.ok) throw new Error(res.status);
+      return await res.json();
+    } catch (err) { if (i + 1 >= tries) throw err; await new Promise(r => setTimeout(r, 1500 * (i + 1))); }
+  }
+}
+async function loadArea(p, tries) {
+  const area = await getJson(`api/area?lat=${Math.round(p.lat)}&lon=${Math.round(((p.lon + 540) % 360) - 180)}`, tries);
+  for (const plane of area.planes) if (!(planes.get(plane.hex)?.time > plane.time)) planes.set(plane.hex, plane);
+  return area.planes;
+}
+let exploring = 0;
+async function explore() {
+  if (mode !== 'home' || !map || map.getZoom() < 3.4 || document.hidden) return;
+  const id = ++exploring, c = map.getCenter();
+  await new Promise(r => setTimeout(r, 500));
+  if (id !== exploring) return;
+  // One lookup covers about 900 km across, so a wide view needs a few.
+  const b = map.getBounds(), lat = (b.getNorth() - b.getSouth()) / 4, lon = (b.getEast() - b.getWest()) / 4, middle = { lat: c.lat, lon: c.lng };
+  const spots = [middle];
+  if (lat * 4 > 7 || lon * 4 > 11) for (const [y, x] of [[1, 1], [-1, 1], [-1, -1], [1, -1]]) spots.push({ lat: Math.max(-85, Math.min(85, c.lat + y * Math.min(lat, 6))), lon: c.lng + x * Math.min(lon, 9) });
+  for (const spot of spots) {
+    await loadArea(spot, 1).then(drawMap, () => {});
+    if (id !== exploring || mode !== 'home') return;
+  }
+}
+
+const placeCache = new Map(); // weather and time zone per airport
+function place(a) {
+  if (!placeCache.has(a.icao)) placeCache.set(a.icao, getJson(`https://api.open-meteo.com/v1/forecast?latitude=${a.lat}&longitude=${a.lon}&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto`, 2)
+    .then(d => a.now = { zone: d.timezone, temp: d.current.temperature_2m, text: WEATHER.find(([c]) => d.current.weather_code <= c)?.[1] ?? '', wind: d.current.wind_speed_10m }).catch(() => placeCache.delete(a.icao)));
+  return placeCache.get(a.icao);
+}
+const planeCache = new Map();
+function planeInfo(hex) {
+  if (!planeCache.has(hex)) planeCache.set(hex, getJson(`https://api.adsbdb.com/v0/aircraft/${encodeURIComponent(hex)}`, 1).then(d => d.response.aircraft).catch(() => null));
+  return planeCache.get(hex);
+}
+
+// ---- Views
+let run = 0, timer = 0;
+const show = (...nodes) => $('view').replaceChildren(...nodes.flat().filter(Boolean));
+function reset(next) {
+  run++; clearTimeout(timer);
+  mode = next; flight = null; detailPos = null; matches = new Set();
+  setLine('flown', []); setLine('ahead', []); setEnds([]);
+  return run;
+}
+const stored = () => { try { return JSON.parse(localStorage.getItem('recent')) ?? []; } catch { return []; } };
+function remember(label, query) {
+  try { localStorage.setItem('recent', JSON.stringify([{ label, query }, ...stored().filter(r => r.label !== label)].slice(0, 5))); } catch { /* private mode */ }
+}
+const chips = list => el('div', { className: 'chips' }, list.map(({ label, query }) => el('button', { type: 'button', textContent: label, onclick: () => go(query) })));
+
+function home() {
+  reset('home');
+  const recent = stored();
+  show(el('h2', { textContent: 'Search, or tap any plane' }), el('p', { className: 'soft', textContent: 'Move the map to see what’s flying there now.' }),
+    recent.length && [el('h3', { textContent: 'Recent' }), chips(recent)],
+    el('h3', { textContent: 'Try' }),
+    chips([{ label: 'MS726', query: { flight: 'MS726' } }, { label: 'London to New York', query: { from: 'LHR,LGW', to: 'JFK,EWR' } }, { label: 'Brussels to anywhere', query: { from: 'BRU' } }, { label: 'Anywhere to Dubai', query: { to: 'DXB' } }]));
+  explore(); drawMap();
+}
+
+function rowFor(p, dest) {
+  const at = estimate(p, Date.now()), a = byIcao.get(p.leg[0]), b = byIcao.get(p.leg[1]);
+  const left = distance(at, b), total = distance(a, b), done = Math.min(100, Math.max(0, 100 - left / total * 100));
+  const bar = el('div', { className: 'bar' }, el('i')); bar.firstChild.style.width = `${done}%`;
+  return el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go({ flight: p.callsign }) },
+    el('b', { textContent: nameOf(p) }), el('b', { textContent: p.speedKt > 100 ? `${duration(left * 1.04 / (p.speedKt * 1.852) * 60 + Math.min(10, left / 15))} left` : `${num(left)} km left` }),
+    el('span', { textContent: [p.airline, p.type].filter(Boolean).join(', ') }), el('span', { textContent: dest ? `${a.city} to ${b.city}` : `${num(left)} km to go` }), bar));
+}
+
+async function routeView(a, b) {
+  const id = reset('route');
+  from.set(a); to.set(b); tab('route');
+  const both = a && b, title = both ? `${a.name} to ${b.name}` : a ? `From ${a.name}` : `To ${b.name}`;
+  document.title = `${title}, right now`;
+  setEnds([...(a?.list ?? []), ...(b?.list ?? [])]);
+  const start = (a ?? b).list[0], end = (b ?? a).list[0], km = distance(start, end);
+  // Each lookup covers 463 km around a point, so a lookup every 700 km covers the whole way.
+  const line = both ? direct(start, end, Math.max(2, Math.ceil(km / 140))) : [start];
+  const spots = both ? Array.from({ length: Math.max(2, Math.ceil(km / 700) + 1) }, (_, i, all = Math.max(2, Math.ceil(km / 700) + 1)) => line[Math.round(i * (line.length - 1) / (all - 1))]) : [start];
+  const cells = [...new Map(spots.map(p => [`${Math.round(p.lat)},${Math.round(p.lon)}`, p])).values()];
+  if (both) { setLine('ahead', line); fit(line); } else map?.easeTo({ center: [start.lon, start.lat], zoom: 6 });
+  remember(both ? `${a.name} to ${b.name}` : a ? `${a.name} to anywhere` : `Anywhere to ${b.name}`, query(a, b));
+
+  const heading = el('h2'), note = el('p', { className: 'soft' }), list = el('ul', { className: 'list' }), usual = el('div');
+  show(heading, note, list, usual);
+  const fromSet = a && new Set(a.list.map(x => x.icao)), toSet = b && new Set(b.list.map(x => x.icao));
+  const found = new Map();
+  let known = [];
+  function draw(done, failed, first) {
+    const rows = [...found.values()].filter(p => Date.now() - p.time < 5 * 60_000);
+    matches = new Set(rows.map(p => p.hex));
+    const left = p => distance(p, byIcao.get(p.leg[1]));
+    rows.sort((x, y) => left(x) - left(y));
+    const searching = first && done < cells.length;
+    heading.textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'flight' : 'flights'} ${both ? `from ${a.name} to ${b.name}` : a ? `from ${a.name}` : `to ${b.name}`}` : searching ? 'Searching the sky…' : `Nothing seen ${both ? `from ${a.name} to ${b.name}` : a ? `from ${a.name}` : `to ${b.name}`} right now`;
+    note.textContent = searching ? `Looking along the route, ${done} of ${cells.length} areas done.`
+      : failed ? `${failed} of ${cells.length} areas couldn’t be checked, so flights may be missing. Trying again in a minute.`
+      : both ? 'Planes out of receiver range, such as over an ocean, may be missing.' : `Only planes within about 460 km of ${(a ?? b).name}. Add ${a ? 'a destination' : 'a departure airport'} to search the whole way.`;
+    list.replaceChildren(...rows.map(p => rowFor(p, !both)));
+    const rest = known.filter(([c]) => !rows.some(p => p.callsign === c));
+    usual.replaceChildren(...(both && !searching && rest.length ? [el('h3', { textContent: 'Also known on this route' }), chips(rest.slice(0, 14).map(([c, n]) => ({ label: n ?? c, query: { flight: c } })))] : []));
+    drawMap();
+  }
+  async function scan(first) {
+    let done = 0, failed = 0;
+    const queue = [...cells];
+    if (first) draw(0, 0, true);
+    const worker = async () => {
+      for (let cell; (cell = queue.shift());) {
+        try {
+          for (const p of await loadArea(cell)) if (p.leg && byIcao.has(p.leg[0]) && byIcao.has(p.leg[1]) && (!fromSet || fromSet.has(p.leg[0])) && (!toSet || toSet.has(p.leg[1]))) found.set(p.hex, p);
+        } catch { failed++; }
+        if (id !== run) return;
+        done++; if (first) draw(done, failed, true);
+      }
+    };
+    await Promise.all([worker(), worker()]);
+    if (id !== run) return;
+    draw(done, failed, false);
+    timer = setTimeout(function again() { if (id !== run) return; if (document.hidden) timer = setTimeout(again, 5000); else scan(false); }, 60_000);
+  }
+  if (both) getJson(`api/route?from=${[...fromSet]}&to=${[...toSet]}`).then(r => { known = r.flights; }, () => {}).then(() => id === run && !list.childElementCount && scanDone && draw(cells.length, 0, false));
+  let scanDone = false;
+  await scan(true);
+  scanDone = true;
+}
+
+function altitudeChart(path) {
+  const pts = path.filter(p => p[2] != null && p[3]);
+  if (pts.length < 6) return null;
+  const w = 360, h = 110, base = 88, t0 = pts[0][3], span = pts.at(-1)[3] - t0 || 1, top = Math.max(...pts.map(p => p[2]), 1000) * 1.12;
+  const line = pts.map(p => `${((p[3] - t0) / span * w).toFixed(1)},${(base - p[2] / top * (base - 16)).toFixed(1)}`);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return [el('h3', { textContent: 'Altitude so far' }), svg(`<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Altitude since takeoff, up to ${num(Math.max(...pts.map(p => p[2])))} feet"><path d="M0,${base}L${line.join('L')}L${w},${base}Z"/><polyline points="${line.join(' ')}"/><text x="0" y="106">${clock(t0, zone)}</text><text x="${w}" y="106" text-anchor="end">${clock(pts.at(-1)[3], zone)}</text><text x="0" y="12">Highest ${num(Math.max(...pts.map(p => p[2])))} ft</text></svg>`)];
+}
+
+async function flightView(q) {
+  const id = reset('flight');
+  $('number').value = q; tab('flight');
+  show(el('h2', { textContent: `Looking for ${q}…` }));
+  let info = null, offset = 0, fitted = false, trouble = false, chart = null, chartAt = 0;
+
+  function draw() {
+    if (id !== run) return;
+    const f = flight, fix = f?.last, a = byIcao.get(f?.leg?.[0]), b = byIcao.get(f?.leg?.[1]);
+    if (!f) return show(el('h2', { textContent: 'Can’t reach the flight data' }), el('p', { className: 'soft', textContent: 'Trying again in a moment.' }));
+    const name = nameOf(f), sub = [f.airline, f.callsign !== name && f.callsign && `callsign ${f.callsign}`].filter(Boolean).join(', ');
+    if (!fix) {
+      const [x, y] = [f.usual?.[0], f.usual?.at(-1)].map(c => byIcao.get(c));
+      return show(el('h2', { textContent: `${name} isn’t on the radar` }), el('p', { className: 'soft', textContent: f.error ? 'Live positions are busy. Trying again in a moment.' : `It may not have taken off, or it’s out of receiver range.${x && y ? ` It usually flies from ${x.city} to ${y.city}.` : ''}` }),
+        x && y && el('div', { className: 'gap' }, chips([{ label: `See ${x.city} to ${y.city} now`, query: { from: x.code, to: y.code } }])),
+        !f.usual && el('p', { className: 'soft gap', textContent: 'Some airlines use a different callsign than the number on your ticket. If this is one of them, search by route instead.' }));
+    }
+    const now = Date.now() + offset, age = Math.max(0, now - fix.time) / 1000, stale = age > 180, kmh = (fix.speedKt ?? 0) * 1.852;
+    const landed = fix.onGround && b && distance(fix, b) < 12;
+    let pos = fix, track = fix.track ?? (b ? bearing(fix, b) : 0);
+    if (!fix.onGround && kmh > 100) {
+      if (stale && b) { pos = move(fix, bearing(fix, b), Math.min(kmh * age / 3600, distance(fix, b))); track = distance(pos, b) > 1 ? bearing(pos, b) : track; }
+      else if (age < 900) pos = move(fix, track, kmh * age / 3600);
+    }
+    detailPos = { ...pos, track, guess: stale && !fix.onGround };
+    const total = a && b ? distance(a, b) : 0, left = landed ? 0 : b ? distance(pos, b) : null, arrived = !landed && !fix.onGround && stale && left != null && left < 8;
+    const minutes = left != null && kmh > 100 && !fix.onGround && !arrived ? left * 1.04 / Math.max(kmh, left > 400 ? 650 : 250) * 60 + Math.min(10, left / 15) : null;
+    const state = landed ? `Landed in ${b.city}` : arrived ? 'Probably landed' : fix.onGround ? 'On the ground' : stale ? 'Out of range, position estimated' : fix.climbFpm > 400 ? 'Climbing' : fix.climbFpm < -400 ? 'Descending' : 'Cruising';
+    document.title = `${name}: ${state}`;
+
+    const pathPoints = f.path.map(([lat, lon]) => ({ lat, lon }));
+    setLine('flown', [...pathPoints, pos]); setLine('ahead', b && left > 5 ? direct(pos, b) : []); setEnds([a, b].filter(Boolean));
+    if (!fitted) { fitted = true; fit(a && b ? [a, ...pathPoints.filter((_, i) => i % 8 === 0), pos, b] : pathPoints.length > 3 ? pathPoints : [move(pos, 0, 300), move(pos, 90, 300), move(pos, 180, 300), move(pos, 270, 300)]); }
+    drawMap();
+
+    const airport = x => el('div', {}, el('div', { className: 'code', textContent: x.code }), el('div', { textContent: x.city }), x.now && el('div', { className: 'soft', textContent: `${clock(now, x.now.zone)} now` }), x.now && el('div', { className: 'soft', textContent: `${Math.round(x.now.temp)}°C, ${x.now.text}` }));
+    const bar = el('div', { className: 'bar' }, el('i')); if (total) bar.firstChild.style.width = `${Math.min(100, Math.max(0, 100 - left / total * 100))}%`;
+    const took = f.fullPath && f.path.find(p => p[2] > 0), flown = f.fullPath && f.path[0]?.[2] < 5000 ? took?.[3] : null;
+    const stat = (label, value, small) => value == null ? null : el('div', {}, el('dt', { textContent: label }), el('dd', {}, value, small && el('small', { textContent: small })));
+    if (f.path.length !== chartAt) { chart = altitudeChart(f.path); chartAt = f.path.length; }
+    const emergency = { 7500: 'Hijacking code', 7600: 'Radio failure code', 7700: 'Emergency code' }[fix.squawk];
+    const share = el('button', { className: 'link', type: 'button', id: 'share', textContent: 'Share', onclick: async () => {
+      try { if (navigator.share) await navigator.share({ title: `Follow ${name}`, url: location.href }); else { await navigator.clipboard.writeText(location.href); $('share').textContent = 'Link copied'; } } catch { /* closed */ }
+    } });
+    const focused = document.activeElement?.id === 'share';
+    if (focused) share.textContent = document.activeElement.textContent;
+    const photo = info?.url_photo_thumbnail && !info.noPhoto && Object.assign(info.image ??= el('img', { className: 'photo', alt: `${fix.reg ?? 'The plane'}`, src: info.url_photo_thumbnail, onerror: () => { info.noPhoto = true; draw(); } }));
+
+    show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share),
+      emergency && el('p', { className: 'alert', textContent: `${emergency} (${fix.squawk}) is being sent by this plane.` }),
+      a && b ? el('div', { className: 'ends' }, airport(a), svg('<svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(90 12 12)" d="M12 1.500c-.8 0-1.400 1.200-1.400 2.800v4.500L1.800 14.200v1.900l8.800-2.500v5l-2.700 2v1.400L12 20.900l4.100 1.100v-1.400l-2.700-2v-5l8.800 2.500v-1.900l-8.800-5.400V4.300c0-1.600-.6-2.800-1.400-2.800z"/></svg>'), airport(b)) : el('p', { className: 'gap', textContent: 'Its route isn’t known, so there’s no arrival estimate.' }),
+      total && bar, total && el('div', { className: 'between' }, el('span', { textContent: flown ? `Took off ${clock(flown, a.now?.zone)}` : `${num(Math.max(0, total - left))} km done` }), el('span', { textContent: `${num(left)} km to go` })),
+      landed ? el('div', { className: 'arrive' }, el('b', { textContent: 'Landed' }), el('span', { className: 'soft', textContent: `Seen on the ground at ${clock(fix.time, b.now?.zone)}` }))
+        : minutes != null && b.now ? el('div', { className: 'arrive' }, el('b', { textContent: clock(now + minutes * 60_000, b.now.zone) }), el('span', { className: 'soft', textContent: `Rough arrival, ${b.city} time. ${duration(minutes)} left.` })) : null,
+      el('h3', { textContent: state }),
+      el('dl', {}, stat('Altitude', fix.altFt != null ? `${num(fix.altFt * .3048)} m` : null, `${num(fix.altFt ?? 0)} ft`), stat('Speed', fix.speedKt != null ? `${num(kmh)} km/h` : null, fix.mach ? `Mach ${fix.mach.toFixed(2)}` : `${num(fix.speedKt ?? 0)} knots`), stat('Heading', compass(track), `${Math.round(track)}°`),
+        stat('Climb', fix.climbFpm != null ? `${num(fix.climbFpm * .00508 * 10) / 10} m/s` : null, `${num(fix.climbFpm ?? 0)} ft/min`), stat('Outside', fix.outsideC != null ? `${fix.outsideC}°C` : null), stat('Wind', fix.windKt != null ? `${num(fix.windKt * 1.852)} km/h` : null, fix.windFrom != null && `from ${compass(fix.windFrom)}`)),
+      chart,
+      el('h3', { textContent: 'The plane' }), photo,
+      el('p', { textContent: [info ? `${info.manufacturer} ${info.type}` : fix.type, fix.reg].filter(Boolean).join(', ') || 'Type unknown' }), info?.registered_owner && el('p', { className: 'soft', textContent: `Registered to ${info.registered_owner}` }), photo && el('p', { className: 'soft', textContent: 'Photo from airport-data.com' }),
+      el('p', { className: 'soft gap', textContent: `Last signal ${ago(age)} ago.${trouble ? ' Can’t reach the tracker, trying again.' : f.error ? ` ${f.error}, trying again.` : ''}` }));
+    if (focused) share.focus();
+  }
+
+  async function refresh() {
+    if (id !== run) return;
+    if (!document.hidden) {
+      try {
+        const next = await getJson(`api/flight?q=${encodeURIComponent(q)}`, 2);
+        if (id !== run) return;
+        if (!flight) remember(nameOf(next), { flight: q });
+        flight = next; offset = next.now - Date.now(); trouble = false;
+        for (const c of next.leg ?? []) if (byIcao.has(c)) place(byIcao.get(c)).then(draw);
+        if (next.last?.hex && !info) planeInfo(next.last.hex).then(i => { info = i; draw(); });
+      } catch { trouble = true; }
+      draw();
+    }
+    timer = setTimeout(refresh, document.hidden ? 3000 : 20_000);
+  }
+  const tick = setInterval(() => { if (id !== run) clearInterval(tick); else if (flight?.last && !document.hidden) draw(); }, 2000);
+  await refresh();
+}
+
+// ---- Navigation: every search has its own link
+const query = (a, b) => ({ ...(a && { from: a.codes.join(',') }), ...(b && { to: b.codes.join(',') }) });
+function open() {
+  const p = new URLSearchParams(location.search);
+  const pick = k => { const list = (p.get(k) ?? '').toUpperCase().split(',').map(c => byCode.get(c) ?? byIcao.get(c)).filter(Boolean); return list.length ? choice(list) : null; };
+  const f = (p.get('flight') ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10), a = pick('from'), b = pick('to');
+  if (f) flightView(f); else if (a || b) routeView(a, b); else { document.title = 'Flight tracker'; home(); }
+}
+function go(q) {
+  history.pushState(null, '', `?${new URLSearchParams(q).toString().replaceAll('%2C', ',')}`);
+  open();
+  if (innerWidth <= 760) scrollTo({ top: 0 }); else document.querySelector('main').scrollTo({ top: 0 });
+}
+function tab(which) {
+  for (const k of ['route', 'flight']) { $(`form-${k}`).hidden = k !== which; $(`tab-${k}`).setAttribute('aria-selected', k === which); }
+}
+$('tab-route').onclick = () => tab('route');
+$('tab-flight').onclick = () => { tab('flight'); $('number').focus(); };
+$('swap').onclick = () => { const a = from.get(), b = to.get(); from.set(b); to.set(a); };
+$('form-route').onsubmit = e => { e.preventDefault(); const a = from.get(), b = to.get(); if (a || b) go(query(a, b)); else $('from').focus(); };
+$('form-flight').onsubmit = e => { e.preventDefault(); const q = $('number').value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (q.length > 1) { $('number').blur(); go({ flight: q }); } };
+addEventListener('popstate', open);
+document.addEventListener('visibilitychange', () => !document.hidden && explore());
+setInterval(() => { if (!document.hidden && mode !== 'flight') drawMap(); }, 2000);
+setInterval(explore, 90_000);
+open();

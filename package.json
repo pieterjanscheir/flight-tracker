@@ -2,10 +2,10 @@
   "name": "flight-tracker",
   "version": "0.1.0",
   "private": true,
-  "description": "Follow a single flight live on a map",
+  "description": "See what is flying between two airports, or follow any flight",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.10"
   },
   "scripts": {
     "start": "node server.mjs",
