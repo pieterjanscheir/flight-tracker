@@ -3,7 +3,7 @@ import { getCache } from '@vercel/functions';
 import { GET as getFlight } from './flight.mjs';
 import { airport, landing, minutesLeft, takeoffNews, tookOff } from '../lib/landing.mjs';
 import { send } from '../lib/push.mjs';
-import { boardEntry, trainNews } from '../lib/trains.mjs';
+import { boardEntry, nextWeekday, trainNews } from '../lib/trains.mjs';
 import { names, read, remove, write } from '../lib/store.mjs';
 
 const HOURS = 3600_000;
@@ -20,7 +20,9 @@ export async function GET() {
   const byFlight = new Map();
   for (const file of files) {
     const alert = await read(file).catch(() => null);
-    if (alert) byFlight.set(alert.q, [...(byFlight.get(alert.q) ?? []), { file, alert }]);
+    if (!alert) continue;
+    const group = alert.train ? `${alert.q} ${alert.train.time}` : alert.q;
+    byFlight.set(group, [...(byFlight.get(group) ?? []), { file, alert }]);
   }
 
   let sent = 0;
@@ -69,17 +71,20 @@ export async function GET() {
 
 async function checkTrain(waiting) {
   const { train } = waiting[0].alert, now = Date.now() / 1000;
-  // Every 5 minutes until 2 hours before departure, every minute after that.
-  if (train.time - now > 7200 && Math.floor(now / 60) % 5) return 0;
-  const t = await boardEntry(train);
+  // A repeating alert rests until 90 minutes before departure. Others are checked every 5 minutes until 2 hours before, then every minute.
+  if (train.repeat ? train.time - now > 5400 : train.time - now > 7200 && Math.floor(now / 60) % 5) return 0;
+  const t = await boardEntry(train, train.repeat ? 900 : 0), time = t?.time ?? train.time;
   let sent = 0;
   for (const { file, alert } of waiting) {
+    // Done for today: a single alert ends, a repeating one moves to the next weekday.
+    const finish = () => train.repeat ? write(file, { ...alert, train: { ...train, time: nextWeekday(train.time) }, told: { delay: 0, platform: null, soon: false } }) : remove(file);
     // A train disappears from the board once it has left.
-    if (now > train.time + (t ? t.delay + 90 : alert.told.delay + 900)) { await remove(file); continue; }
-    const news = t && trainNews(t, alert, now);
-    if (!news || !await read(file).catch(() => null)) continue; // nothing new, or canceled meanwhile
-    const ok = news.quiet || await send(alert.subscription, { title: news.title, body: news.body, url: `/?train=${train.code}&on=${train.station}&at=${train.time}`, tag: alert.q });
-    if (news.end || !ok) await remove(file); else await write(file, { ...alert, told: news.told });
+    const over = now > time + (t ? t.delay + 90 : alert.told.delay + 900), news = !over && t && trainNews(t, { ...alert, train: { ...train, time } }, now);
+    if (!over && !news) continue;
+    if (!await read(file).catch(() => null)) continue; // canceled meanwhile
+    if (over) { await finish(); continue; }
+    const ok = news.quiet || await send(alert.subscription, { title: news.title, body: news.body, url: `/?train=${train.code}&on=${train.station}&at=${time}`, tag: alert.q });
+    if (!ok) await remove(file); else if (news.end) await finish(); else await write(file, { ...alert, told: news.told });
     if (!news.quiet) sent++;
   }
   return sent;

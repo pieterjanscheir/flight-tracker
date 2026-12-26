@@ -298,7 +298,7 @@ function home() {
   show(saved.length && [el('div', { className: 'flight' }, el('h2', { textContent: 'My flights' }), el('button', { className: 'link', type: 'button', textContent: 'Share', onclick: e => shareLink('Follow these flights', `${location.origin}${location.pathname}?flights=${saved.join(',')}`, e.target) })), mine, el('div', { className: 'gap' })], el('h2', { textContent: 'Search, or tap any plane' }), el('p', { className: 'soft', textContent: 'Move the map to see what’s flying there now.' }),
     el('div', { className: 'chips' }, el('button', { type: 'button', className: 'main', textContent: 'What’s flying over me?', onclick: () => go({ near: 'me' }) })),
     el('h3', { textContent: 'In the air worldwide' }), chips(Object.entries(SKY).map(([k, s]) => ({ label: s.label, query: { show: k } }))),
-    el('h3', { textContent: 'Not a plane' }), chips([{ label: 'Ships', query: { ship: '' } }, { label: 'Belgian trains', query: { train: '' } }, { label: 'Space stations', query: { space: 'iss' } }, { label: 'Rocket launches', query: { space: 'launches' } }, { label: 'Northern lights', query: { space: 'aurora' } }, { label: 'Earthquakes', query: { show: 'quakes' } }]),
+    el('h3', { textContent: 'Not a plane' }), chips([{ label: 'Ships', query: { ship: '' } }, { label: 'Belgian trains', query: { train: '' } }, { label: 'What can I see tonight?', query: { space: 'tonight' } }, { label: 'Space stations', query: { space: 'iss' } }, { label: 'Rocket launches', query: { space: 'launches' } }, { label: 'Northern lights', query: { space: 'aurora' } }, { label: 'Earthquakes', query: { show: 'quakes' } }]),
     keptThings().length && [el('h3', { textContent: 'My ships and trains' }), chips(keptThings())],
     recent.length && [el('h3', { textContent: 'Recent' }), chips(recent)],
     el('h3', { textContent: 'Try' }),
@@ -463,21 +463,29 @@ async function askAlert(q, zone, early, next) {
   if (answer.wait) return `Alert set. You should get a test message now, another when it takes off${early ? ', one about 45 minutes before landing' : ''} and one when it lands. It’s watched for 48 hours, so set it no earlier than two days ahead.`;
   return `Alert set. You should get a test message now, ${early ? 'another about 45 minutes before landing, and one' : 'and another'} when it lands. You can close this page.`;
 }
+const brussels = s => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Brussels' }).format(s * 1000);
 const trainAlerts = {
-  key: t => `train ${t.code} ${t.station} ${t.time}`,
-  has: t => hasAlert(trainAlerts.key(t)),
+  key: t => t.repeat ? `daily ${t.code} ${t.station} ${brussels(t.time)}` : `train ${t.code} ${t.station} ${t.time}`,
+  daily: () => { try { return JSON.parse(localStorage.getItem('daily')) ?? []; } catch { return []; } },
+  // The alert set for this departure, if any.
+  find: t => trainAlerts.daily().find(d => trainAlerts.key(d) === trainAlerts.key({ ...t, repeat: true })) ?? (hasAlert(trainAlerts.key(t)) ? t : null),
+  store(train, on) {
+    if (!train.repeat) return setAlertStored(trainAlerts.key(train), on);
+    const others = trainAlerts.daily().filter(d => trainAlerts.key(d) !== trainAlerts.key(train));
+    try { localStorage.setItem('daily', JSON.stringify(on ? [...others, train] : others)); } catch { /* private mode */ }
+  },
   async set(train) {
     const subscription = await signUp();
     if (typeof subscription === 'string') return subscription;
     const res = await fetch('api/alert', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ train, subscription }) }), answer = await res.json().catch(() => ({}));
     if (!res.ok) return `${answer.error ?? 'The alert couldn’t be set'}.`;
-    setAlertStored(trainAlerts.key(train), true);
-    return 'Alert set. You should get a test message now, one 15 minutes before it leaves, and one if it’s late, canceled or changes platform. You can close this page.';
+    trainAlerts.store(train, true);
+    return `Alert set${train.repeat ? ' for every Monday to Friday' : ''}. You should get a test message now, one 15 minutes before it leaves, and one if it’s late, canceled or changes platform. You can close this page.`;
   },
   async cancel(train) {
     const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (subscription && !(await fetch('api/alert', { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ train, endpoint: subscription.endpoint }) })).ok) throw new Error('not canceled');
-    setAlertStored(trainAlerts.key(train), false);
+    trainAlerts.store(train, false);
     return 'Alert canceled.';
   },
 };

@@ -159,7 +159,7 @@ export function others(ctx) {
   const MAIN = { antwerp: 'Antwerp-Central', antwerpen: 'Antwerp-Central', anvers: 'Antwerp-Central', brussels: 'Brussels-Central', brussel: 'Brussels-Central', bruxelles: 'Brussels-Central', ghent: 'Ghent-Sint-Pieters', gent: 'Ghent-Sint-Pieters', gand: 'Ghent-Sint-Pieters', liege: 'Liège-Guillemins', luik: 'Liège-Guillemins', louvain: 'Leuven', charleroi: 'Charleroi-Central', hal: 'Halle', zaventem: 'Brussels Airport - Zaventem', airport: 'Brussels Airport - Zaventem', 'brussels airport': 'Brussels Airport - Zaventem' };
   let stations = null;
   const loadStations = () => stations ??= getJson(`${RAIL}stations?format=json&lang=en`, 2).then(d => {
-    const list = d.station.map(s => ({ id: s.id, name: s.name, local: s.standardname, find: plain(`${s.name} ${s.standardname}`).replace(/[^a-z0-9]+/g, ' ') })).map(s => {
+    const list = d.station.map(s => ({ lat: +s.locationY, lon: +s.locationX, id: s.id, name: s.name, local: s.standardname, find: plain(`${s.name} ${s.standardname}`).replace(/[^a-z0-9]+/g, ' ') })).map(s => {
       const [first, ...rest] = s.find.split(' '), names = (ALSO[first] ?? '').split(' ').filter(Boolean);
       return { ...s, also: names.map(n => [n, ...rest].join(' ').trim()) };
     });
@@ -238,22 +238,29 @@ export function others(ctx) {
   // Alert for one train at the station where you get on. Kept outside the page's refreshes, so an open menu stays open.
   function boarding(code, on, active) {
     const box = el('div'), menu = el('select', { id: 'board' }), bell = el('button', { type: 'button', className: 'bell main', id: 'train-bell' }), note = el('p', { className: 'soft' });
-    let stops = [], busy = false, had = '';
+    const daily = el('button', { type: 'button', className: 'check', id: 'daily', textContent: 'Every Monday to Friday', onclick: () => { repeat = !repeat; draw(); } });
+    let stops = [], busy = false, had = '', repeat = false;
     const chosen = () => ({ code, station: menu.value.split(' ')[0], time: +menu.value.split(' ')[1] });
-    const draw = () => { const set = trainAlerts.has(chosen()); bell.disabled = busy; bell.className = set ? 'bell' : 'bell main'; bell.textContent = busy ? 'One moment…' : set ? 'Cancel alert' : 'Alert me about this train'; };
+    const workday = t => !['Sat', 'Sun'].includes(new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: zone }).format(t * 1000));
+    const draw = () => {
+      const set = trainAlerts.find(chosen());
+      bell.disabled = busy; bell.className = set ? 'bell' : 'bell main';
+      bell.textContent = busy ? 'One moment…' : set ? set.repeat ? 'Cancel weekday alert' : 'Cancel alert' : 'Alert me about this train';
+      daily.hidden = Boolean(set) || busy || !workday(chosen().time); daily.setAttribute('aria-pressed', repeat);
+    };
     menu.onchange = () => { note.textContent = ''; draw(); };
     bell.onclick = async () => {
-      const train = chosen(), work = trainAlerts.has(train) ? trainAlerts.cancel(train) : trainAlerts.set(train); // started inside the tap, as iPhones require
+      const train = chosen(), set = trainAlerts.find(train), work = set ? trainAlerts.cancel(set) : trainAlerts.set({ ...train, ...(repeat && !daily.hidden && { repeat: true, label: `${code} from ${menu.selectedOptions[0].textContent}` }) }); // started inside the tap, as iPhones require
       busy = true; note.textContent = ''; draw();
       try { note.textContent = await work; } catch (err) { console.error(err); note.textContent = 'That didn’t work. Check your connection and try again.'; }
       busy = false; draw();
     };
-    box.append(el('label', { className: 'soft gap', htmlFor: 'board', textContent: 'I get on at' }), menu, bell, note);
+    box.append(el('label', { className: 'soft gap', htmlFor: 'board', textContent: 'I get on at' }), menu, bell, daily, note);
     return { box, open: () => document.activeElement === menu, update(list) {
       stops = list.map(s => [`${s.id} ${s.planned}`, `${s.name}, ${at(s.planned)}`]);
       const now = stops.map(s => s[0]).join();
       if (now !== had) {
-        const before = menu.value || stops.find(s => s[0].startsWith(`${on} `))?.[0] || stops.find(([value]) => { const [station, time] = value.split(' '); return trainAlerts.has({ code, station, time: +time }); })?.[0];
+        const before = menu.value || stops.find(s => s[0].startsWith(`${on} `))?.[0] || stops.find(([value]) => { const [station, time] = value.split(' '); return trainAlerts.find({ code, station, time: +time }); })?.[0];
         had = now; menu.replaceChildren(...stops.map(([value, textContent]) => el('option', { value, textContent })));
         if (stops.some(s => s[0] === before)) menu.value = before;
       }
@@ -313,6 +320,34 @@ export function others(ctx) {
         el('p', { className: 'soft gap', textContent: 'Belgian trains don’t share a live location, so the place on the map is worked out from the timetable and the delay.' }));
     }, 'Train times are busy');
   }
+  async function nearStations() {
+    const id = reset('train');
+    tab('train'); $('train').value = ''; $('dest').value = ''; document.title = 'Stations near me';
+    show(...heading('Finding where you are…', 'Allow location access if your browser asks.'));
+    let me;
+    try { me = await locate(); } catch { return active(id) && show(...heading('Your location isn’t available', 'Allow location for this site in your browser’s settings, then try again.'), chips([{ label: 'Try again', query: { train: '', near: 'me' } }])); }
+    try {
+      const list = (await loadStations()).filter(s => s.lat && s.lon).map(s => ({ ...s, km: distance(me, s) })).sort((x, y) => x.km - y.km).slice(0, 8);
+      if (!active(id)) return;
+      const spots = list.map(s => ({ lat: s.lat, lon: s.lon, city: s.name }));
+      setEnds([{ ...me, city: 'You' }, ...spots]); fit([me, ...spots.slice(0, 4)]);
+      show(...heading('Stations near you', 'Distances are in a straight line. Your location stays on your device.'), el('ul', { className: 'list' }, list.map(s => row({ train: s.name }, s.name, s.km < 1 ? `${Math.round(s.km * 100) * 10} m` : `${s.km < 10 ? s.km.toFixed(1) : num(s.km)} km`, 'See departures', compass(bearing(me, s))))));
+    } catch { if (active(id)) show(...heading('Train times are busy', 'Try again in a moment.')); }
+  }
+  // Weekday alerts, so they can also be canceled after the train has left or at the weekend.
+  function weekdayAlerts() {
+    const box = el('div'), note = el('p', { className: 'soft' });
+    const draw = () => {
+      const list = trainAlerts.daily();
+      box.replaceChildren(...(list.length ? [el('h3', { textContent: 'Weekday alerts' }), el('ul', { className: 'list' }, list.map(t => el('li', {}, el('div', { className: 'row' }, el('b', { textContent: t.label }), el('button', { type: 'button', className: 'link', textContent: 'Cancel', onclick: async e => {
+        e.target.disabled = true;
+        try { note.textContent = await trainAlerts.cancel(t); } catch { note.textContent = 'That didn’t work. Check your connection and try again.'; }
+        draw();
+      } })))))] : []), note);
+    };
+    draw();
+    return box;
+  }
   function trainStart() {
     reset('train'); tab('train'); $('train').value = ''; $('dest').value = ''; document.title = 'Belgian trains';
     loadStations().catch(() => {});
@@ -323,7 +358,7 @@ export function others(ctx) {
       const now = list.filter(x => x.type !== 'planned'), later = list.filter(x => x.type === 'planned');
       if (active(id)) trouble.append(el('h3', { textContent: now.length ? 'Disruptions now' : 'No unplanned disruptions reported' }), ...now.map(item), ...(later.length ? [el('h3', { textContent: 'Planned works' }), ...later.slice(0, 12).map(item)] : []));
     }).catch(() => {});
-    show(...heading('Belgian trains', 'Search a station to see departures and delays, two stations to plan a trip, or a train number to see where it is.'), chips(['Brussels-Central', 'Brussels Airport - Zaventem', 'Antwerp-Central', 'Ghent-Sint-Pieters', 'Bruges', 'Leuven', 'Liège-Guillemins'].map(n => ({ label: n, query: { train: n } }))), trouble);
+    show(...heading('Belgian trains', 'Search a station to see departures and delays, two stations to plan a trip, or a train number to see where it is.'), el('div', { className: 'chips' }, el('button', { type: 'button', className: 'main', textContent: 'Stations near me', onclick: () => go({ train: '', near: 'me' }) })), chips(['Brussels-Central', 'Brussels Airport - Zaventem', 'Antwerp-Central', 'Ghent-Sint-Pieters', 'Bruges', 'Leuven', 'Liège-Guillemins'].map(n => ({ label: n, query: { train: n } }))), weekdayAlerts(), trouble);
   }
 
   // ---- Space stations
@@ -422,6 +457,46 @@ export function others(ctx) {
     }, 'The forecast is busy');
   }
 
+  // ---- What you can see tonight
+  const moonLit = t => { // share of the moon that's lit, from the angle between moon and sun
+    const n = t / 86400_000 + 2440587.5 - 2451545, m = (134.963 + 13.064993 * n) * RAD, f = (297.850 + 12.190749 * n) * RAD, g = (357.528 + .9856003 * n) * RAD;
+    const apart = f + (6.289 * Math.sin(m) + 1.274 * Math.sin(2 * f - m) + .658 * Math.sin(2 * f) - 2.1 * Math.sin(g)) * RAD;
+    return { lit: (1 - Math.cos(apart)) / 2, growing: Math.sin(apart) > 0 };
+  };
+  async function tonightView() {
+    const id = reset('space');
+    tab('space'); markCraft('tonight'); document.title = 'What can I see tonight?';
+    show(...heading('Finding where you are…', 'Allow location access if your browser asks.'));
+    let me;
+    try { me = await locate(); } catch { return active(id) && show(...heading('Your location isn’t available', 'Allow location for this site in your browser’s settings, then try again.'), chips([{ label: 'Try again', query: { space: 'tonight' } }])); }
+    if (!active(id)) return;
+    show(...heading('Looking at the sky…'));
+    map?.easeTo({ center: [me.lon, me.lat], zoom: 6 }); setEnds([{ ...me, city: 'You' }]);
+    repeat(id, 900, async () => {
+      const [weather, orbit, forecast] = await Promise.allSettled([
+        getJson(`https://api.open-meteo.com/v1/forecast?latitude=${me.lat.toFixed(1)}&longitude=${me.lon.toFixed(1)}&hourly=cloud_cover&daily=sunrise,sunset&timeformat=unixtime&timezone=auto&past_days=1&forecast_days=3`, 2), loadOrbits(), getJson('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json', 2)]);
+      if (!active(id)) return;
+      if (weather.status === 'rejected') throw weather.reason;
+      const now = Date.now(), { hourly, daily } = weather.value, sets = daily.sunset.map(s => s * 1000), rises = daily.sunrise.map(s => s * 1000);
+      const end = rises.find(r => r > now && sets.some(s => s < r && r - s < 24 * HOUR)), begin = end && sets.findLast(s => s < end);
+      if (!end) return show(...heading('The sun doesn’t set normally where you are', 'This page needs a night to look at.'));
+      const from = Math.max(now, begin), clouds = t => hourly.cloud_cover[hourly.time.findLastIndex(h => h * 1000 <= t)] ?? null;
+      const word = c => c == null ? 'unknown' : c < 25 ? 'clear' : c < 60 ? 'some clouds' : c < 85 ? 'mostly cloudy' : 'cloudy';
+      const hours = hourly.time.map((h, i) => ({ time: h * 1000, cloud: hourly.cloud_cover[i] })).filter(h => h.time + HOUR > from && h.time < end);
+      const mean = Math.round(hours.reduce((n, h) => n + h.cloud, 0) / hours.length), best = hours.reduce((x, y) => y.cloud < x.cloud ? y : x), moon = moonLit((from + end) / 2), lit = Math.round(moon.lit * 100);
+      const seen = orbit.value ? Object.keys(CRAFT).flatMap(k => passes(orbit.value, k, me, 1).map(p => ({ ...p, name: CRAFT[k].short }))).filter(p => p.start > from && p.start < end).sort((x, y) => x.start - y.start) : null;
+      const need = needed(me), blocks = (forecast.value ?? []).map(b => ({ time: Date.parse(`${b.time_tag}Z`), kp: +b.kp })).filter(b => b.time + 3 * HOUR > from && b.time < end), top = Math.max(...blocks.map(b => b.kp));
+      show(title('What can I see tonight?', mean < 40 ? 'Good night for it: mostly clear where you are.' : best.cloud < 40 ? `Partly. It’s clearest around ${clock(Math.max(best.time, from))}.` : 'Probably little: clouds are expected all night.'),
+        el('dl', { className: 'facts' }, stat('Sunset', clock(begin)), stat('Sunrise', clock(end)), stat('Clouds', `${mean}%`, 'on average'), stat('Moon', `${lit}% lit`, lit > 97 ? 'full moon' : lit < 3 ? 'new moon' : moon.growing ? 'growing' : 'shrinking')),
+        el('h3', { textContent: 'Space stations' }),
+        seen?.length ? el('ul', { className: 'list' }, seen.map(p => el('li', {}, el('div', { className: 'row' }, el('b', { textContent: `${p.name}, ${clock(p.start)}` }), el('b', { textContent: word(clouds(p.start)) }), el('span', { textContent: `from ${compass(p.from)} to ${compass(p.to)}, ${duration((p.end - p.start) / 60_000)}` }), el('span', { textContent: p.high > 60 ? 'almost overhead' : p.high > 35 ? 'high in the sky' : 'low in the sky' })))))
+          : el('p', { className: 'soft', textContent: seen ? 'None pass in the dark where you are tonight.' : 'The orbit data is busy.' }),
+        el('h3', { textContent: 'Northern lights' }), el('p', { textContent: !blocks.length ? 'The forecast is busy.' : top >= need ? 'Possible tonight, if it’s clear and dark.' : 'Not expected where you are.' }), blocks.length > 0 && el('p', { className: 'soft', textContent: `The activity peaks at ${top.toFixed(1)} out of 9, and you need about ${Math.min(9, need)}.` }),
+        el('h3', { textContent: 'Clouds by hour' }), el('ul', { className: 'list' }, hours.map(h => el('li', {}, el('div', { className: 'row' }, el('b', { textContent: clock(Math.max(h.time, from)) }), el('b', { textContent: `${h.cloud}%` }), el('span', { textContent: word(h.cloud) }))))),
+        el('p', { className: 'soft gap' }, 'Clouds from ', link('Open-Meteo', 'https://open-meteo.com'), ', which only gets your location rounded to about 10 km.'));
+    }, 'The weather is busy');
+  }
+
   // ---- Earthquakes
   function quakesView() {
     const id = reset('space');
@@ -509,8 +584,9 @@ export function others(ctx) {
     open(p) {
       const text = k => (p.get(k) ?? '').trim().slice(0, 60);
       if (p.has('ship')) shipsView(text('ship'));
-      else if (p.has('train')) { const q = text('train'); const dest = text('dest'); if (q && dest) return tripView(q, dest), true; $('dest').value = ''; if (!q) trainStart(); else if (isTrain(q)) trainView(q, text('on'), +text('at')); else stationView(q, p.get('way') === 'in'); }
+      else if (p.has('train')) { const q = text('train'); const dest = text('dest'); if (q && dest) return tripView(q, dest), true; $('dest').value = ''; if (!q && p.has('near')) nearStations(); else if (!q) trainStart(); else if (isTrain(q)) trainView(q, text('on'), +text('at')); else stationView(q, p.get('way') === 'in'); }
       else if (p.get('space') === 'launches') launchesView();
+      else if (p.get('space') === 'tonight') tonightView();
       else if (p.get('space') === 'aurora') auroraView();
       else if (p.get('show') === 'quakes') quakesView();
       else if (p.has('space')) spaceView(Object.hasOwn(CRAFT, p.get('space')) ? p.get('space') : 'iss');

@@ -66,7 +66,7 @@ export async function POST(request) {
 
 async function trainAlert(train, subscription) {
   if (!validTrain(train) || !validSubscription(subscription)) return fail('This alert can’t be set');
-  const now = Date.now() / 1000, { code, station, time } = train;
+  const now = Date.now() / 1000, { code, station, time } = train, repeat = train.repeat === true;
   if (time > now + 26 * 3600) return fail('Set this alert on the day itself');
   const t = await boardEntry(train).catch(err => { console.error(err.message); return undefined; });
   if (t === undefined) return fail('Train times are busy, try again in a minute', 503);
@@ -75,8 +75,8 @@ async function trainAlert(train, subscription) {
   if (time + t.delay < now) return fail('This train has left already', 409);
   if ((await names('alerts')).length >= MAX_ALERTS) return fail('Too many alerts are set right now', 503);
   const q = trainKey(train), keys = { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth };
-  const alert = { q, train: { code, station, time }, created: Date.now(), told: { delay: t.delay, platform: t.platform, soon: time + t.delay - now <= 15 * 60 }, subscription: { endpoint: subscription.endpoint, keys } };
-  if (!await greet(alert.subscription, { title: `Alert set for ${t.name} to ${t.to}`, body: trainFacts(t, time), url: `/?train=${code}&on=${station}&at=${time}`, tag: q })) return fail('This device doesn’t accept messages');
+  const alert = { q, train: { code, station, time, repeat }, created: Date.now(), told: { delay: t.delay, platform: t.platform, soon: time + t.delay - now <= 15 * 60 }, subscription: { endpoint: subscription.endpoint, keys } };
+  if (!await greet(alert.subscription, { title: `Alert set for ${t.name} to ${t.to}`, body: `${trainFacts(t, time)}${repeat ? ' Repeats Monday to Friday.' : ''}`, url: `/?train=${code}&on=${station}&at=${time}`, tag: q })) return fail('This device doesn’t accept messages');
   await write(nameFor(subscription.endpoint, q), alert);
   await getCache().delete('alerts-idle');
   return Response.json({ ok: true, facts: trainFacts(t, time) });
