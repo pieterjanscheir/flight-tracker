@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MS726 Brussels to Cairo</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root { --ink: #14283a; --muted: #566a7a; --line: #d9e0e5; --panel: #fff; --plane: #c2410c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; color: var(--ink); background: var(--panel);
+         font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #map { flex: 1; min-height: 0; background: #aad3df; }
+  #map .leaflet-tile-pane { filter: saturate(.55) brightness(1.04); }
+  #panel { padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); }
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  h1 { font-size: 20px; line-height: 1.25; margin: 0; }
+  #status { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .eta { text-align: right; flex: 0 0 150px; }
+  .eta span { display: block; line-height: 1.3; }
+  .eta strong { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .eta span, dt { color: var(--muted); font-size: 13px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--line); margin: 14px 0; overflow: hidden; }
+  #progress { height: 100%; width: 0; background: var(--plane); }
+  dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; }
+  dd { margin: 0; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  dd small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+  #signal { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+  .plane svg { display: block; width: 40px; height: 40px; }
+  .plane.estimated { opacity: .55; }
+  @media (min-width: 760px) {
+    body { flex-direction: row-reverse; }
+    #panel { width: 340px; padding: 28px 24px; }
+    .top { display: block; } .eta { text-align: left; margin-top: 24px; } .eta strong { font-size: 40px; }
+  }
+</style>
+</head>
+<body>
+<div id="map" aria-label="Map of the flight"></div>
+<main id="panel">
+  <div class="top">
+    <div><h1>MS726 Brussels to Cairo</h1><p id="status">Looking for the plane…</p></div>
+    <div class="eta"><strong id="eta">–</strong><span id="etaNote">Rough arrival, Cairo time</span></div>
+  </div>
+  <div class="bar"><div id="progress"></div></div>
+  <dl>
+    <div><dt>To go</dt><dd id="togo">–</dd></div>
+    <div><dt>Altitude</dt><dd id="alt">–</dd></div>
+    <div><dt>Speed</dt><dd id="speed">–</dd></div>
+  </dl>
+  <p id="signal"></p>
+</main>
+<script>
+const BRU = { lat: 50.9014, lon: 4.4844 }, CAI = { lat: 30.1219, lon: 31.4056 };
+const R = 6371, rad = Math.PI / 180;
+const $ = id => document.getElementById(id);
+
+function distance(a, b) {
+  const h = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin((b.lon - a.lon) * rad / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b) {
+  const d = (b.lon - a.lon) * rad;
+  return (Math.atan2(Math.sin(d) * Math.cos(b.lat * rad),
+    Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(d)) / rad + 360) % 360;
+}
+function move(a, deg, km) {
+  const d = km / R, t = deg * rad, la = a.lat * rad;
+  const lat = Math.asin(Math.sin(la) * Math.cos(d) + Math.cos(la) * Math.sin(d) * Math.cos(t));
+  const lon = a.lon * rad + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(la), Math.cos(d) - Math.sin(la) * Math.sin(lat));
+  return { lat: lat / rad, lon: lon / rad };
+}
+function directPath(a, b) {
+  const total = distance(a, b), deg = bearing(a, b);
+  return Array.from({ length: 41 }, (_, i) => { const p = move(a, deg, total * i / 40); return [p.lat, p.lon]; });
+}
+
+const map = L.map('map', { zoomSnap: .25 });
+map.attributionControl.setPrefix(false);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 15,
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, flight data <a href="https://adsb.lol">adsb.lol</a>' }).addTo(map);
+const fit = () => map.fitBounds([[BRU.lat, BRU.lon], [CAI.lat, CAI.lon]], { padding: [36, 36] });
+fit();
+let touched = false;
+map.on('dragstart', () => touched = true);
+map.getContainer().addEventListener('wheel', () => touched = true, { passive: true });
+map.getContainer().addEventListener('touchstart', () => touched = true, { passive: true });
+new ResizeObserver(() => { map.invalidateSize(); if (!touched) fit(); }).observe($('map'));
+
+const dot = { radius: 6, color: '#14283a', weight: 2, fillColor: '#fff', fillOpacity: 1 };
+L.circleMarker([BRU.lat, BRU.lon], dot).addTo(map).bindTooltip('Brussels');
+L.circleMarker([CAI.lat, CAI.lon], dot).addTo(map).bindTooltip('Cairo');
+const ahead = L.polyline(directPath(BRU, CAI), { color: '#14283a', weight: 2, dashArray: '3 7', opacity: .7 }).addTo(map);
+const trail = L.polyline([], { color: '#c2410c', weight: 4 }).addTo(map);
+let plane;
+
+let flight = null, clockOffset = 0, offline = false;
+async function refresh() {
+  try {
+    const res = await fetch('/api/flight', { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error();
+    flight = await res.json();
+    clockOffset = flight.now - Date.now();
+    offline = false;
+  } catch { offline = true; }
+  draw();
+}
+
+const fmt = n => Math.round(n).toLocaleString('en-GB');
+const clock = (t, zone) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zone }).format(t);
+const ago = s => s < 90 ? `${Math.max(0, Math.round(s))} seconds` : `${Math.round(s / 60)} minutes`;
+
+function draw() {
+  const fix = flight?.last;
+  if (!fix) {
+    if (offline) $('status').textContent = 'Can’t reach the tracker';
+    else if (flight?.checkedAt) $('status').textContent = 'No signal from the plane yet';
+    return;
+  }
+  const now = Date.now() + clockOffset, age = (now - fix.time) / 1000;
+  const stale = age > 180, kmh = (fix.speedKt ?? 0) * 1.852;
+
+  // Between updates, carry the plane on: along its heading at first, then straight towards Cairo.
+  let pos = fix, heading = fix.track ?? bearing(fix, CAI);
+  if (!fix.onGround && kmh > 100) {
+    const flown = kmh * age / 3600;
+    if (stale) {
+      pos = move(fix, bearing(fix, CAI), Math.min(flown, distance(fix, CAI)));
+      heading = distance(pos, CAI) > 1 ? bearing(pos, CAI) : bearing(fix, CAI);
+    } else pos = move(fix, heading, flown);
+  }
+  const left = distance(pos, CAI), total = distance(BRU, CAI);
+  const nearlyThere = stale && left < 5;
+
+  if (!plane) {
+    plane = L.marker([pos.lat, pos.lon], { keyboard: false, icon: L.divIcon({ className: 'plane', iconSize: [40, 40],
+      html: '<svg viewBox="0 0 24 24"><path fill="#c2410c" stroke="#fff" stroke-width="1" stroke-linejoin="round" d="M12 1.5c-.9 0-1.5 1.2-1.5 2.8v4.4L2 14v2l8.500-2.600v4.800L8 20v1.500l4-1.100 4 1.100V20l-2.500-1.800v-4.800L22 16v-2l-8.500-5.300V4.300c0-1.600-.6-2.800-1.500-2.800z"/></svg>' }) }).addTo(map);
+  }
+  plane.setLatLng([pos.lat, pos.lon]);
+  plane.getElement().classList.toggle('estimated', stale && !flight.landed);
+  plane.getElement().firstChild.style.transform = `rotate(${heading}deg)`;
+  trail.setLatLngs(stale ? flight.trail : [...flight.trail, [pos.lat, pos.lon]]);
+  ahead.setLatLngs(flight.landed ? [] : directPath(pos, CAI));
+
+  const parts = [];
+  if (flight.landed) parts.push('Landed in Cairo');
+  else if (nearlyThere) parts.push('Probably landed');
+  else if (stale) parts.push('Out of range, position estimated');
+  else if (fix.onGround) parts.push('On the ground');
+  else if (fix.climbFpm > 400) parts.push('Climbing');
+  else if (fix.climbFpm < -400) parts.push('Descending');
+  else parts.push('In level flight');
+  if (fix.reg) parts.push(fix.reg);
+  $('status').textContent = parts.join(' · ');
+
+  $('progress').style.width = `${flight.landed ? 100 : Math.min(100, Math.max(0, (1 - left / total) * 100))}%`;
+  $('togo').textContent = flight.landed ? '0 km' : `${fmt(left)} km`;
+  const withUnit = (el, main, sub) => { el.textContent = main; const s = document.createElement('small'); s.textContent = sub; el.append(s); };
+  if (fix.altFt != null) withUnit($('alt'), `${fmt(fix.altFt * .3048)} m`, `${fmt(fix.altFt)} ft`);
+  if (fix.speedKt != null) withUnit($('speed'), `${fmt(kmh)} km/h`, `${fmt(fix.speedKt)} knots`);
+
+  if (flight.landed) { $('eta').textContent = clock(fix.time, 'Africa/Cairo'); $('etaNote').textContent = 'Seen on the ground, Cairo time'; }
+  else if (nearlyThere || fix.onGround || kmh < 100) { $('eta').textContent = '–'; $('etaNote').textContent = 'No arrival estimate'; }
+  else {
+    // Real routes run about 5% longer than the direct line; add time for the slower approach.
+    const eta = now + (left * 1.05 / kmh * 60 + Math.min(12, left / 15)) * 60000;
+    $('eta').textContent = clock(eta, 'Africa/Cairo');
+    $('etaNote').textContent = `Rough arrival, Cairo time (${clock(eta, 'Europe/Brussels')} in Brussels)`;
+  }
+  $('signal').textContent = offline ? 'Can’t reach the tracker. Trying again.' :
+    flight.error ? `Flight data is unavailable right now. Last signal ${ago(age)} ago.` :
+    `Last signal ${ago(age)} ago. New data about every 45 seconds.`;
+}
+
+refresh();
+setInterval(refresh, 10000);
+setInterval(draw, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MS726 Brussels to Cairo</title>
+<meta name="claude:search" content="A flight tracker for EgyptAir MS726 from Brussels to Cairo. A map shows the plane, the path flown and the way ahead, with rough arrival time, distance to go, altitude and speed. Similar to Flightradar24 for a single flight.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--sea:light-dark(#a9cfdd,#0c2733);--land:light-dark(#f4e6c8,#24424a);--edge:light-dark(#c9b48a,#3d626b);--bg:light-dark(#fff,#081a22);--ink:light-dark(#10272f,#f3ead6);--soft:light-dark(#4d626a,#a9bcc1);--line:light-dark(#dbe3e5,#1f3b45);--hot:light-dark(#c8320a,#ff7a45)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 Overpass,system-ui,sans-serif}
+#map{position:relative;flex:1;min-height:300px;overflow:hidden;background:var(--sea)}
+#map svg.world{position:absolute;inset:0;width:100%;height:100%}
+.world path{vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;fill:none}
+#land{fill:var(--land);stroke:var(--edge)}#borders{stroke:var(--edge)}
+#ahead{stroke:var(--ink);stroke-width:2;stroke-dasharray:2 7}#flown{stroke:var(--hot);stroke-width:4}
+.city{position:absolute;left:0;top:0;font-size:13px;line-height:16px;white-space:nowrap;color:var(--soft)}
+.city::before{content:"";position:absolute;width:6px;height:6px;left:-3px;top:-3px;border-radius:50%;background:currentColor}
+.city span{position:absolute;left:8px;top:-8px}
+.city.end{color:var(--ink);font-size:15px;font-weight:700}.city.end::before{width:10px;height:10px;left:-5px;top:-5px}
+.city.left span{left:auto;right:10px}
+#plane{position:absolute;left:-22px;top:-22px;width:44px;height:44px;display:none}
+#plane svg{display:block;width:100%;height:100%}#plane path{fill:var(--hot);stroke:var(--bg);stroke-width:.8}
+#zoom{position:absolute;right:12px;top:12px;min-height:44px;padding:4px 16px 0;border:0;border-radius:8px;background:var(--bg);color:var(--ink);font:600 15px Overpass,system-ui,sans-serif;cursor:pointer}
+#zoom:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+main{padding:18px 20px 20px}
+.top{display:flex;justify-content:space-between;gap:16px}
+h1{font-size:21px;line-height:1.2;margin:0}#status{margin:4px 0 0;color:var(--soft);font-size:15px}
+.eta{flex:0 0 150px;text-align:right}.eta strong{display:block;font-size:36px;line-height:1;font-variant-numeric:tabular-nums}
+.eta span,dt,#signal{font-size:13px;color:var(--soft)}.eta span{display:block}
+.bar{height:6px;margin:16px 0;background:var(--line)}#done{height:100%;width:0;background:var(--hot)}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}dd{margin:0;font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+dd+dd{font-size:13px;font-weight:400;color:var(--soft)}#signal{margin:14px 0 0}
+@media(min-width:760px){body{flex-direction:row-reverse}main{width:320px;padding:32px 28px}.top{display:block}.eta{text-align:left;margin-top:32px}.eta strong{font-size:52px}h1{font-size:28px}}
+</style>
+</head>
+<body>
+<div id="map" role="img" aria-label="Map of the route from Brussels to Cairo with the plane's position">
+<svg class="world" preserveAspectRatio="none" aria-hidden="true"><path id="land"/><path id="borders"/><path id="ahead"/><path id="flown"/></svg>
+<div id="cities"></div>
+<div id="plane"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.500c-.8 0-1.400 1.200-1.400 2.800v4.500L1.800 14.200v1.900l8.800-2.500v5l-2.700 2v1.400L12 20.900l4.100 1.100v-1.400l-2.700-2v-5l8.800 2.500v-1.900l-8.800-5.400V4.300c0-1.600-.6-2.800-1.400-2.800z"/></svg></div>
+<button id="zoom" type="button">Zoom to plane</button>
+</div>
+<main>
+<div class="top"><div><h1>MS726 Brussels to Cairo</h1><p id="status">Loading the latest position…</p></div>
+<div class="eta"><strong id="eta">–</strong><span id="note">Rough arrival, Cairo time</span></div></div>
+<div class="bar"><div id="done"></div></div>
+<dl><div><dt>To go</dt><dd id="togo">–</dd></div><div><dt>Altitude</dt><dd id="alt">–</dd><dd id="altft"></dd></div><div><dt>Speed</dt><dd id="speed">–</dd><dd id="knots"></dd></div></dl>
+<p id="signal"></p>
+</main>
+<script src="map.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),R=6371,rad=Math.PI/180;
+const BRU={lat:50.9014,lon:4.4844},CAI={lat:30.1219,lon:31.4056};
+const dist=(a,b)=>2*R*Math.asin(Math.sqrt(Math.sin((b.lat-a.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2));
+const bearing=(a,b)=>{const d=(b.lon-a.lon)*rad;return(Math.atan2(Math.sin(d)*Math.cos(b.lat*rad),Math.cos(a.lat*rad)*Math.sin(b.lat*rad)-Math.sin(a.lat*rad)*Math.cos(b.lat*rad)*Math.cos(d))/rad+360)%360};
+const move=(a,deg,km)=>{const d=km/R,t=deg*rad,l=a.lat*rad,q=Math.asin(Math.sin(l)*Math.cos(d)+Math.cos(l)*Math.sin(d)*Math.cos(t));return{lat:q/rad,lon:a.lon+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(l),Math.cos(d)-Math.sin(l)*Math.sin(q))/rad}};
+const xy=p=>[p.lon*10,-10/rad*Math.log(Math.tan(Math.PI/4+p.lat*rad/2))];
+const line=ps=>ps.length>1?'M'+ps.map(p=>xy(p).map(n=>n.toFixed(2)).join(' ')).join('L'):'';
+const direct=(a,b)=>{const t=dist(a,b),g=bearing(a,b);return Array.from({length:31},(_,i)=>move(a,g,t*i/30))};
+
+$('land').setAttribute('d',MAP.land);$('borders').setAttribute('d',MAP.borders);
+const cities=[['Brussels',50.9014,4.4844,'end'],['Cairo',30.1219,31.4056,'end'],['Paris',48.857,2.352,''],['Munich',48.137,11.575,''],['Vienna',48.208,16.373,''],['Rome',41.903,12.496,'left'],['Belgrade',44.787,20.457,''],['Athens',37.984,23.728,'left'],['Istanbul',41.008,28.978,''],['Tripoli',32.887,13.191,'']].map(([n,lat,lon,c])=>{
+  const e=document.createElement('div'),s=document.createElement('span');e.className='city '+c;s.textContent=n;e.append(s);$('cities').append(e);return{e,lat,lon}});
+
+let rows=[],near=false,problem='',view;
+const place=(e,p,extra='')=>{const[x,y]=xy(p);e.style.transform=`translate(${(x-view.x)*view.k}px,${(y-view.y)*view.k}px)${extra}`};
+function frame(pos){
+  const w=$('map').clientWidth,h=$('map').clientHeight,[ax,ay]=xy(BRU),[bx,by]=xy(CAI);
+  let k=Math.min(w/(bx-ax+110),h/(by-ay+80)),cx=(ax+bx)/2,cy=(ay+by)/2;
+  if(near&&pos){k*=3.5;[cx,cy]=xy(pos)}
+  view={k,x:cx-w/k/2,y:cy-h/k/2};
+  document.querySelector('.world').setAttribute('viewBox',`${view.x} ${view.y} ${w/k} ${h/k}`);
+  cities.forEach(c=>place(c.e,c));
+}
+const num=n=>Math.round(n).toLocaleString('en-GB');
+const time=(t,z)=>new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:z}).format(t);
+const mins=m=>m<1?'less than a minute':m===1?'1 minute':m+' minutes';
+
+function draw(){
+  const fix=rows.at(-1);
+  if(!fix){frame();$('ahead').setAttribute('d',line(direct(BRU,CAI)));if(problem)$('status').textContent=problem;return}
+  const now=Date.now(),age=Math.max(0,now-fix.time)/1000,kmh=(fix.speedKt||0)*1.852,total=dist(BRU,CAI);
+  let pos=fix;
+  // Between signals, carry the plane on towards Cairo at its last known speed.
+  if(!fix.onGround&&!fix.landed&&kmh>100)pos=move(fix,bearing(fix,CAI),Math.min(kmh*age/3600,dist(fix,CAI)));
+  const left=fix.landed?0:dist(pos,CAI),down=!fix.landed&&!fix.onGround&&left<5,old=age>1500;
+  frame(pos);
+  const flown=rows.flatMap(r=>(r.path||'').split(' ').filter(Boolean).map(s=>{const[lat,lon]=s.split(',').map(Number);return{lat,lon}})).filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+  $('flown').setAttribute('d',line([...flown,fix,pos]));
+  $('ahead').setAttribute('d',left>5?line(direct(pos,CAI)):'');
+  const deg=age<60&&fix.track!=null?fix.track:left>5?bearing(pos,CAI):bearing(BRU,CAI);
+  $('plane').style.display='block';$('plane').style.opacity=old&&!fix.landed?.55:1;place($('plane'),pos,` rotate(${deg}deg)`);
+  $('status').textContent=(fix.landed?'Landed in Cairo':down?'Probably landed':old?'No recent signal':fix.onGround?'On the ground':fix.climbFpm>400?'Climbing':fix.climbFpm<-400?'Descending':'Cruising')+(fix.reg?` · ${fix.reg}`:'');
+  $('done').style.width=Math.min(100,Math.max(0,(1-left/total)*100))+'%';
+  $('togo').textContent=num(left)+' km';
+  if(fix.altFt!=null){$('alt').textContent=num(fix.altFt*.3048)+' m';$('altft').textContent=num(fix.altFt)+' ft'}
+  if(fix.speedKt!=null){$('speed').textContent=num(kmh)+' km/h';$('knots').textContent=num(fix.speedKt)+' knots'}
+  if(fix.landed){$('eta').textContent=time(fix.time,'Africa/Cairo');$('note').textContent='Seen on the ground, Cairo time'}
+  else if(down||fix.onGround||kmh<100){$('eta').textContent='–';$('note').textContent='No arrival estimate'}
+  else{const t=now+(left*1.05/kmh*60+Math.min(12,left/15))*6e4;$('eta').textContent=time(t,'Africa/Cairo');$('note').textContent=`Rough arrival, Cairo time (${time(t,'Europe/Brussels')} in Brussels)`}
+  $('signal').textContent=problem||(fix.landed?'':`Last real position ${mins(Math.floor(age/60))} ago. The plane’s movement since then is estimated.`);
+}
+$('zoom').onclick=()=>{near=!near;$('zoom').textContent=near?'Show whole route':'Zoom to plane';draw()};
+const ro=new ResizeObserver(draw);ro.observe($('map'));
+draw();setInterval(draw,1000);
+
+(async()=>{
+  const db=await window.claude?.use?.('db');
+  if(!db){problem='Live positions aren’t available here. Open this page signed in to Claude.';return draw()}
+  const slow=setTimeout(()=>{problem='Still waiting for the latest position.';draw()},10000);
+  db.collection('positions').onSnapshot(s=>{clearTimeout(slow);problem='';
+    rows=s.docs.map(d=>d.data()).filter(r=>Number.isFinite(r.lat)&&Number.isFinite(r.lon)&&Number.isFinite(r.time)).sort((a,b)=>a.time-b.time);
+    if(!rows.length)problem='No position yet.';draw()},
+    ()=>{clearTimeout(slow);problem='Can’t load new positions. Reopen the page to try again.';draw()});
+})();
+}
+</script>
+</body>
+</html>
