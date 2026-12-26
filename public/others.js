@@ -105,7 +105,7 @@ export function others(ctx) {
       document.title = `Trains from ${station.name}`;
       setEnds([place]);
       if ($('view').dataset.at !== station.id) { $('view').dataset.at = station.id; map?.easeTo({ center: [place.lon, place.lat], zoom: 11 }); }
-      const list = [d.departures?.departure ?? []].flat(), late = list.filter(t => +t.delay >= 360).length, gone = list.filter(t => t.canceled !== '0').length;
+      const list = [d.departures?.departure ?? []].flat().filter(t => +t.time + +t.delay > Date.now() / 1000 - 90), late = list.filter(t => +t.delay >= 360).length, gone = list.filter(t => t.canceled !== '0').length;
       show(...heading(`Trains from ${station.name}`, list.length ? [`${list.length} in the next hour`, late && `${late} more than 5 minutes late`, gone && `${gone} canceled`].filter(Boolean).join(', ') + '.' : 'No trains in the next hour.'),
         el('ul', { className: 'list' }, list.map(t => row({ train: t.vehicle.replace('BE.NMBS.', '') }, t.station, t.canceled !== '0' ? 'Canceled' : [at(+t.time), lateText(+t.delay)].filter(Boolean).join(' '), trainName(t.vehicleinfo), t.platform && t.platform !== '?' ? `platform ${t.platform}` : '', t.canceled !== '0' || +t.delay >= 60))));
     }, 'Train times are busy');
@@ -178,10 +178,11 @@ export function others(ctx) {
   // Passes you can see: high enough, dark where you are, and the station still in sunlight.
   function passes(o, key, me, days = 5) {
     const { sat } = o, spot = { latitude: me.lat * D, longitude: me.lon * D, height: 0 }, found = [];
-    let now = null;
-    for (let t = Date.now(), end = t + days * 86400_000; t < end && found.length < 6; t += now ? 10_000 : 30_000) {
+    let now = null, near = false;
+    for (let t = Math.ceil(Date.now() / 30_000) * 30_000, end = t + days * 86400_000; t < end && found.length < 6; t += near ? 5000 : 30_000) {
       const w = whereIs(o, key, t), look = sat.ecfToLookAngles(spot, sat.eciToEcf(w.eci, w.gmst)), high = look.elevation / D;
       let seen = false;
+      near = high > 0;
       if (high > 10) {
         const sun = sunAt(t), side = me.lon * D + w.gmst, up = { x: Math.cos(me.lat * D) * Math.cos(side), y: Math.cos(me.lat * D) * Math.sin(side), z: Math.sin(me.lat * D) };
         const along = dot(w.eci, sun), away = Math.sqrt(Math.max(0, dot(w.eci, w.eci) - along * along));
