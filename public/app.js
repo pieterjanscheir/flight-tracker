@@ -664,6 +664,6 @@ addEventListener('popstate', open);
 document.addEventListener('visibilitychange', () => !document.hidden && explore());
 setInterval(() => { if (!document.hidden && mode !== 'flight') drawMap(); }, 2000);
 setInterval(explore, 90_000);
-extra = others({ $, el, show, reset, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, current: () => run, later: (fn, ms) => { timer = setTimeout(fn, ms); }, mapReady: () => mapReady });
+extra = others({ $, el, show, reset, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country, current: () => run, later: (fn, ms) => { timer = setTimeout(fn, ms); }, mapReady: () => mapReady });
 open();
 started = true;

@@ -1,6 +1,6 @@
 // Everything that isn't a plane: ships, Belgian trains, space stations, and the rain layer.
 export function others(ctx) {
-  const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember } = ctx;
+  const { $, el, show, reset, later, tab, go, getJson, chips, distance, bearing, move, direct, num, ago, duration, clock, compass, plain, setLine, setEnds, fit, setThings, locate, map, remember, country } = ctx;
   const active = id => ctx.current() === id;
   const heading = (title, note) => [el('h2', { textContent: title }), note && el('p', { className: 'soft', textContent: note })];
   const row = (query, a, b, c, d, late) => el('li', {}, el('button', { className: 'row', type: 'button', onclick: () => go(query) }, el('b', { textContent: a }), el('b', { textContent: b, className: late ? 'late' : '' }), el('span', { textContent: c }), el('span', { textContent: d })));
@@ -25,51 +25,124 @@ export function others(ctx) {
   // ---- Ships
   const KIND = t => t >= 60 && t < 70 || t >= 40 && t < 50 ? 'Passenger ship' : t >= 70 && t < 80 ? 'Cargo ship' : t >= 80 && t < 90 ? 'Tanker' : t === 30 ? 'Fishing boat' : t === 31 || t === 32 || t === 52 ? 'Tug' : t === 50 ? 'Pilot boat' : t === 51 ? 'Rescue boat' : t === 35 ? 'Military ship' : t === 55 ? 'Police boat' : 'Ship';
   const GROUPS = { passenger: ['Passenger', 'Passenger ship'], cargo: ['Cargo', 'Cargo ship'], tanker: ['Tankers', 'Tanker'], fishing: ['Fishing', 'Fishing boat'] };
-  const COVER = 'Covers Norway, the North Sea near it, and the Baltic around Finland. Belgium isn’t covered.';
+  const COVER = 'Best around Norway, Finland, Rotterdam and Antwerp. Elsewhere it depends on volunteers’ receivers, and the Belgian coast has hardly any.';
   const shipName = s => s.name ?? `Ship ${s.mmsi}`;
-  async function loadShips() {
-    const { ships, missing } = await getJson('api/ships', 2);
-    return { missing, ships: ships.map(([mmsi, name, type, lat, lon, speed, course, length, destination, time]) => ({ id: String(mmsi), mmsi, name, kind: KIND(type), lat, lon, speed, course, length, destination, time })) };
+  const HOUR = 3600_000, fleet = new Map(); // every ship seen while this page is open
+  const keep = s => { if (!(fleet.get(s.id)?.time >= s.time)) fleet.set(s.id, { ...fleet.get(s.id), ...s }); };
+  async function loadNorth() {
+    const { ships } = await getJson('api/ships', 2);
+    for (const [mmsi, name, type, lat, lon, speed, course, length, destination, time] of ships) keep({ id: String(mmsi), mmsi, name, kind: KIND(type), lat, lon, speed, course, length, destination, time });
   }
-  const shipNow = s => s.speed > .5 && s.course != null ? { ...s, ...move(s, s.course, s.speed * 1.852 * Math.min(900_000, Math.max(0, Date.now() - s.time)) / 3600_000) } : s;
+  // Open Waters allows web pages to ask it directly, for non-commercial use. Its AISHub and aisstream positions
+  // are left out: AISHub no longer allows sharing them from 1 January 2027, and aisstream closes on that day.
+  const OPEN = 'https://ais.openwaters.io/v1/vessels', lasting = f => !/^(aishub|aisstream)/.test(f.properties?.source ?? '');
+  function fromOpen(f) {
+    const p = f.properties;
+    if (!f.geometry || !lasting(f) || p.type === 36 || p.type === 37 || (p.kind && p.kind !== 'vessel')) return null;
+    const s = { id: String(p.mmsi).padStart(9, '0'), mmsi: p.mmsi, name: p.name ?? null, kind: KIND(p.type ?? 0), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], speed: p.sog ?? null, course: p.cog == null ? null : Math.round(p.cog), length: p.length ?? null, destination: p.destination ?? null, time: Date.parse(p.seen), near: p.near };
+    keep(s);
+    return s;
+  }
+  const box = () => {
+    const b = map?.getBounds(), c = map?.getCenter() ?? { lat: 51.4, lng: 3.4 };
+    const lat = Math.min(4, b ? (b.getNorth() - b.getSouth()) / 2 : 1), lon = Math.min(23 / Math.max(lat, .1), 11, b ? (b.getEast() - b.getWest()) / 2 : 2); // at most 100 square degrees
+    return [Math.max(-89, c.lat - lat), Math.max(-180, c.lng - lon), Math.min(89, c.lat + lat), Math.min(180, c.lng + lon)].map(n => n.toFixed(1)).join(',');
+  };
+  const loadHere = async () => (await getJson(`${OPEN}?bbox=${box()}&max_age=30m&kind=vessel`, 1)).features.forEach(fromOpen);
+  const shipNow = s => s.speed > .5 && s.course != null ? { ...s, ...move(s, s.course, s.speed * 1.852 * Math.min(900_000, Math.max(0, Date.now() - s.time)) / HOUR) } : s;
   const shipThing = (s, on) => ({ ...shipNow(s), icon: 'ship', label: shipName(s), track: s.course ?? 0, on, query: { ship: s.id } });
-  const shipRow = s => row({ ship: s.id }, shipName(s), s.speed > .5 ? `${num(s.speed * 1.852)} km/h` : 'Not moving', [s.kind, s.length && `${s.length} m`].filter(Boolean).join(', '), s.destination ? `to ${s.destination}` : '');
+  const shipRow = s => row({ ship: s.id }, shipName(s), s.speed > .5 ? `${num(s.speed * 1.852)} km/h` : 'Not moving', [s.kind, s.length && `${s.length} m`].filter(Boolean).join(', '), s.near ? `near ${s.near.split(',')[0]}` : s.destination ? `to ${s.destination}` : '');
+  const link = (textContent, href) => el('a', { textContent, href });
+  const credit = aishub => el('p', { className: 'soft gap' }, 'Contains information from the ', link('Open Waters AIS', 'https://openwaters.io/ais/'), ' volunteer database, under the ', link('ODbL', 'https://opendatacommons.org/licenses/odbl/1-0/'), '. Also ', link('Kystverket', 'https://kystdatahuset.no'), ' (', link('NLOD', 'https://data.norge.no/nlod/en/2.0'), ') and ', link('Fintraffic / digitraffic.fi', 'https://www.digitraffic.fi/en/'), ' (', link('CC BY 4.0', 'https://creativecommons.org/licenses/by/4.0/'), ').', aishub && ' Part of this track: ', aishub && link('AISHub', 'https://www.aishub.net'), aishub && '.');
+  const PLACES = { Belgium: [3.6, 51.35, 7.6], Rotterdam: [4.2, 51.95, 9], 'Strait of Dover': [1.5, 51, 8.5], Norway: [8, 62, 4.2], Finland: [23, 60.2, 5.5] };
+  const view = ([lon, lat, zoom], quick) => map?.[quick ? 'jumpTo' : 'easeTo']({ center: [lon, lat], zoom: innerWidth < 760 ? zoom - .8 : zoom });
+  const drawFleet = isOn => {
+    for (const [id, s] of fleet) if (Date.now() - s.time > HOUR && !isOn(s)) fleet.delete(id);
+    setThings([...fleet.values()].map(s => shipThing(s, isOn(s))));
+  };
+  let onMove = null;
+  map?.on('moveend', () => onMove?.());
 
   function shipsView(q) {
-    const id = reset('ship'), wanted = plain(q);
-    tab('ship'); $('ship').value = /^\d{9}$/.test(q) ? '' : q;
+    if (/^\d{9}$/.test(q)) return shipView(q);
+    const id = reset('ship');
+    tab('ship'); $('ship').value = q;
     document.title = q ? `Ships: ${q}` : 'Ships right now';
     show(...heading('Looking for ships…'));
-    let group = 'passenger', limit = 30, first = true, chosen = null;
-    repeat(id, 60, async () => {
-      const { ships, missing } = await loadShips();
+    if (q) return searchShips(id, q);
+    let group = 'all', limit = 30, wait = 0;
+    const count = el('h2'), chosen = el('div', { className: 'chips' }), list = el('ul', { className: 'list' }), more = el('div', { className: 'chips' });
+    const groups = { all: ['All'], ...GROUPS };
+    function draw() {
       if (!active(id)) return;
-      const one = /^\d{9}$/.test(q) ? ships.find(s => s.id === q) ?? chosen : null;
-      if (/^\d{9}$/.test(q)) {
-        if (!one) { setThings(ships.map(s => shipThing(s, false))); return show(...heading('This ship isn’t in range', COVER), chips([{ label: 'See all ships', query: { ship: '' } }])); }
-        chosen = one;
-        const at = shipNow(one), name = shipName(one);
-        document.title = name;
-        if (first) { remember(name, { ship: q }); map?.easeTo({ center: [at.lon, at.lat], zoom: 9 }); first = false; }
-        setThings(ships.map(s => shipThing(s, s.id === q)));
-        return show(title(name, one.kind), el('h3', { textContent: one.speed > .5 ? 'Under way' : 'Not moving' }),
-          el('dl', {}, stat('Speed', one.speed != null ? `${num(one.speed * 1.852)} km/h` : null, `${(one.speed ?? 0).toFixed(1)} knots`), stat('Heading', one.course != null && one.speed > .5 ? compass(one.course) : null, `${one.course}°`), stat('Length', one.length ? `${one.length} m` : null)),
-          one.destination && [el('h3', { textContent: 'Destination' }), el('p', { textContent: one.destination }), el('p', { className: 'soft', textContent: 'Typed in by the crew, often as a port code.' })],
-          el('p', { className: 'soft gap', textContent: `Last signal ${ago((Date.now() - one.time) / 1000)} ago. MMSI ${one.mmsi}.` }), el('div', { className: 'gap' }, chips([{ label: 'See all ships', query: { ship: '' } }])));
+      drawFleet(() => false);
+      const b = map?.getBounds(), here = [...fleet.values()].filter(s => !b || b.contains([s.lon, s.lat]));
+      const rows = here.filter(s => s.speed > .5 && (group === 'all' || s.kind === GROUPS[group][1])).sort((x, y) => (y.length ?? 0) - (x.length ?? 0));
+      count.textContent = `${num(here.length)} ${here.length === 1 ? 'ship' : 'ships'} on the map`;
+      chosen.replaceChildren(...Object.entries(groups).map(([k, [label]]) => { const button = el('button', { type: 'button', className: k === group ? 'main' : '', textContent: label, onclick: () => { group = k; limit = 30; draw(); } }); button.setAttribute('aria-pressed', k === group); return button; }));
+      list.replaceChildren(...rows.slice(0, limit).map(shipRow));
+      if (!rows.length) list.append(el('li', { className: 'none soft', textContent: 'None on the move here.' }));
+      more.replaceChildren(...(rows.length > limit ? [el('button', { type: 'button', textContent: `Show all ${num(rows.length)}`, onclick: () => { limit = Infinity; draw(); } })] : []));
+    }
+    view(PLACES.Belgium, true);
+    onMove = () => { if (!active(id)) return; draw(); clearTimeout(wait); wait = setTimeout(() => active(id) && loadHere().then(draw, () => {}), 900); };
+    let shown = false;
+    repeat(id, 60, async () => {
+      const results = await Promise.allSettled([loadHere(), loadNorth()]);
+      if (!active(id)) return;
+      if (results.every(r => r.status === 'rejected') && !fleet.size) throw results[0].reason;
+      if (!shown) {
+        shown = true;
+        show(count, el('p', { className: 'soft', textContent: COVER }), el('div', { className: 'chips' }, Object.entries(PLACES).map(([name, at]) => el('button', { type: 'button', textContent: name, onclick: () => view(at) }))), el('h3', { textContent: 'On the move, longest first' }), chosen, list, more, credit());
       }
-      const draw = () => {
-        const list = (q ? ships.filter(s => s.name && plain(s.name).includes(wanted)) : ships.filter(s => s.kind === GROUPS[group][1] && s.speed > .5)).sort((x, y) => (y.length ?? 0) - (x.length ?? 0));
-        const on = new Set(q ? list.map(s => s.id) : []);
-        setThings(ships.map(s => shipThing(s, on.has(s.id))));
-        show(...heading(q ? `${list.length} ${list.length === 1 ? 'ship' : 'ships'} called “${q}”` : `${num(ships.length)} ships in range`, COVER + (missing.length ? ` ${missing[0]} can’t be reached right now.` : '')),
-          !q && el('div', { className: 'chips', role: 'group' }, Object.entries(GROUPS).map(([k, [label]]) => { const b = el('button', { type: 'button', className: k === group ? 'main' : '', textContent: label, onclick: () => { group = k; limit = 30; draw(); } }); b.setAttribute('aria-pressed', k === group); return b; })),
-          !q && el('p', { className: 'soft gap', textContent: 'On the move, longest first.' }),
-          el('ul', { className: 'list' }, list.slice(0, limit).map(shipRow)),
-          list.length > limit && el('div', { className: 'chips' }, el('button', { type: 'button', textContent: `Show all ${num(list.length)}`, onclick: () => { limit = Infinity; draw(); } })));
-        if (first && map) { if (list.length === 1) map.easeTo({ center: [list[0].lon, list[0].lat], zoom: 8 }); else map.easeTo({ center: [13, 63], zoom: innerWidth < 760 ? 2.6 : 3.7 }); }
-        first = false;
-      };
       draw();
+    }, 'Ship positions are busy');
+  }
+
+  function searchShips(id, q) {
+    const wanted = plain(q);
+    let first = true;
+    repeat(id, 60, async () => {
+      const [found, north] = await Promise.allSettled([q.length > 1 ? getJson(`${OPEN}?kind=vessel&q=${encodeURIComponent(q)}`, 2) : { features: [] }, loadNorth()]);
+      if (!active(id)) return;
+      if (found.status === 'rejected' && north.status === 'rejected') throw found.reason;
+      const hits = new Map((found.value?.features ?? []).map(fromOpen).filter(Boolean).map(s => [s.id, s]));
+      for (const s of fleet.values()) if (s.name && plain(s.name).includes(wanted)) hits.set(s.id, { ...hits.get(s.id), ...s });
+      const list = [...hits.values()].sort((x, y) => (y.length ?? 0) - (x.length ?? 0));
+      drawFleet(s => hits.has(s.id));
+      show(...heading(list.length ? `${list.length} ${list.length === 1 ? 'ship' : 'ships'} called “${q}”` : `No ship called “${q}” in range`, COVER), el('ul', { className: 'list' }, list.slice(0, 60).map(shipRow)), el('div', { className: 'gap' }, chips([{ label: 'See ships near Belgium', query: { ship: '' } }])), credit());
+      if (first && list.length) { if (list.length === 1) map?.easeTo({ center: [list[0].lon, list[0].lat], zoom: 8 }); else fit(list); }
+      first = false;
+    }, 'Ship positions are busy');
+  }
+
+  function shipView(q) {
+    const id = reset('ship');
+    tab('ship'); $('ship').value = '';
+    show(...heading('Looking for this ship…'));
+    let first = true, about = null, track = [], trackAt = 0, aishub = false;
+    repeat(id, 60, async () => {
+      const [info] = await Promise.allSettled([getJson(`${OPEN}/${q}`, 1), loadNorth()]);
+      if (!active(id)) return;
+      if (info.value) { fromOpen(info.value); about = info.value.properties; }
+      if (Date.now() - trackAt > 300_000) {
+        trackAt = Date.now();
+        const t = await getJson(`${OPEN}/${q}/track`, 1).catch(() => null), from = t?.attribution ?? t?.properties?.attribution ?? {};
+        if (!active(id)) return;
+        track = t?.geometry?.type === 'LineString' && !('aisstream' in from) ? t.geometry.coordinates.map(([lon, lat]) => ({ lon, lat })) : [];
+        aishub = track.length > 0 && 'aishub' in from;
+      }
+      const one = fleet.get(q);
+      if (!one) return show(...heading('This ship isn’t in range', COVER), chips([{ label: 'See ships near Belgium', query: { ship: '' } }]));
+      const at = shipNow(one), name = shipName(one), old = Date.now() - one.time > HOUR, made = about?.particulars ?? {};
+      document.title = name;
+      if (first) { remember(name, { ship: q }); if (track.length > 5) fit([...track, at]); else map?.easeTo({ center: [at.lon, at.lat], zoom: 9 }); first = false; }
+      setLine('flown', track.length ? [...track, at] : []);
+      drawFleet(s => s.id === q);
+      show(title(name, [one.kind, about?.flag && country(about.flag)].filter(Boolean).join(', ')), el('h3', { textContent: old ? 'Out of range, last known position' : one.speed > .5 ? 'Under way' : 'Not moving' }), about?.near && el('p', { textContent: `Near ${about.near}` }),
+        el('dl', { className: 'facts' }, stat('Speed', one.speed != null ? `${num(one.speed * 1.852)} km/h` : null, `${(one.speed ?? 0).toFixed(1)} knots`), stat('Heading', one.course != null && one.speed > .5 ? compass(one.course) : null, `${one.course}°`), stat('Length', one.length ? `${one.length} m` : null), stat('Built', made.year_built ? String(made.year_built) : null), stat('Depth', about?.draught ? `${about.draught} m` : null, 'below the water')),
+        one.destination && [el('h3', { textContent: 'Destination' }), el('p', { textContent: one.destination }), el('p', { className: 'soft', textContent: 'Typed in by the crew, often as a port code.' })],
+        el('p', { className: 'soft gap', textContent: `${track.length ? 'The line shows the last 24 hours. ' : ''}Last signal ${ago((Date.now() - one.time) / 1000)} ago. MMSI ${one.mmsi}.` }), el('div', { className: 'gap' }, chips([{ label: 'See ships near Belgium', query: { ship: '' } }])), credit(aishub));
     }, 'Ship positions are busy');
   }
 

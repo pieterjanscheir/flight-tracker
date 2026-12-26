@@ -35,6 +35,7 @@ button,input{font:inherit;color:inherit}button{cursor:pointer}
 .bell{width:100%;min-height:48px;margin:6px 0;border:1.500px solid var(--ink);border-radius:6px;background:none;font-weight:700;padding-top:4px}.bell.main{background:var(--sign);color:#141414;border-color:#141414}.bell:disabled{opacity:.6}
 .craft{display:flex;gap:10px}.craft button{flex:1;min-height:52px;border:2px solid #141414;border-radius:6px;background:none;font-weight:700;font-size:18px;padding-top:4px}.craft [aria-pressed=true]{background:#141414;color:var(--sign)}
 .facts{margin-top:14px}.arrive{flex-wrap:wrap}
+.soft a{color:inherit}
 .late{color:light-dark(#b3121a,#ff8a80)}.past{opacity:.6}
 .maplibregl-ctrl-group .rain{width:auto;padding:3px 10px 0;height:34px;font:600 14px Overpass,system-ui,sans-serif;color:#141414}.maplibregl-ctrl-group .rain[aria-pressed=true]{background:var(--sign)!important}
 .home{color:inherit;text-decoration:none;font-weight:700;margin-left:auto;padding:10px 0 4px;min-height:44px}

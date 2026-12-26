@@ -9,7 +9,7 @@ Live at https://flight-tracker.scheir.eu
 - **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
 - **What's flying over me?** Planes within 100 km, nearest first, and which way to look.
 - **Worldwide lists:** every Airbus A380 or Boeing 747 in the air, military planes, and planes sending an emergency code.
-- **Ships:** about 3,900 around Norway and in the Baltic near Finland, by name or type. Private yachts are left out.
+- **Ships:** by name anywhere in the world, or whatever is on the map, with the last 24 hours of their track. Private yachts are left out.
 - **Belgian trains:** departures and delays per station, and where a train is now.
 - **Space stations:** the ISS and Tiangong live, and when you can see them from where you are.
 - **Rain:** a button on the map shows the latest rain radar.
@@ -54,7 +54,7 @@ No free service answers "what's flying from X to Y", so the page works it out. I
 - Some airlines fly under a callsign that differs from the ticket number (`BEL7XY` instead of `SN` and a number). Those are easier to find by route.
 - The route list is community data and can be out of date.
 - OpenSky, which supplies the path since takeoff, doesn't answer Vercel's servers. There, the path starts when someone first opens the flight. Run the tracker on your own computer to get the full path.
-- No free service without an account covers ships near Belgium.
+- Ship coverage is best around Norway, Finland, Rotterdam and Antwerp. Elsewhere it depends on volunteers' receivers, and few cover the open sea off Belgium. Positions that Open Waters gets from AISHub and aisstream.io are left out, because sharing those stops on 1 January 2027.
 - Belgian trains don't share a live location. Their place on the map is worked out from the timetable and the delay.
 - Arrival times are worked out from distance and speed. They are not the airline's estimate. Gates and delays need a paid service.
 
@@ -82,7 +82,7 @@ node scripts/build-data.mjs standing-data airports.csv
 - Flown paths: [OpenSky Network](https://opensky-network.org)
 - Routes: [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) and [adsbdb](https://www.adsbdb.com)
 - Airports: [OurAirports](https://ourairports.com)
-- Ships: [Kystverket](https://kystdatahuset.no) (NLOD) and [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/) (CC BY 4.0)
+- Ships: contains information from the [Open Waters AIS](https://openwaters.io/ais/) volunteer database ([ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), free for non-commercial use, asked directly from the page), [Kystverket](https://kystdatahuset.no) (NLOD) and [Fintraffic / digitraffic.fi](https://www.digitraffic.fi/en/) (CC BY 4.0)
 - Trains: [iRail](https://irail.be)
 - Orbits: [CelesTrak](https://celestrak.org), worked out with [satellite.js](https://github.com/shashwatak/satellite-js)
 - Rain: [RainViewer](https://www.rainviewer.com)
