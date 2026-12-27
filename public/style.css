@@ -87,5 +87,5 @@ footer{padding:16px 20px calc(20px + env(safe-area-inset-bottom));font-size:13px
 .w-facts{grid-template-columns:auto auto auto;justify-content:space-between;white-space:nowrap;border-top:1px solid #a9b6ff2e;margin-top:14px;padding-top:14px;gap:0}.w-facts div+div{border-left:1px solid #a9b6ff2e;padding-left:14px}.w-facts dd{font-size:19px;font-weight:600}.w-trip[hidden]+.w-facts{border:0;margin:0;padding:0}
 .w-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.w-pair .w-card{padding:15px 18px 12px;border-radius:22px;display:flex;flex-direction:column}.w-pair b{font-size:17px;line-height:1.25}.w-pair .w-card:only-child{grid-column:1/-1}
 .window .w-credit{margin-top:14px;font-size:13px;color:#aab1d8}.w-credit a{color:inherit}
-.bell.window-open{background:linear-gradient(100deg,#0d1130,#2b3a86 62%,#d98f86);color:#fff;border-color:transparent}
+.bell.window-open{background:linear-gradient(100deg,#0d1130,#2b3a86 62%,#d98f86) border-box;color:#fff;border-color:transparent}
 @media(max-height:760px){.w-time{font-size:60px}.w-space{min-height:215px}}
