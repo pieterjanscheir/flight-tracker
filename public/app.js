@@ -1,4 +1,5 @@
 import { others } from './others.js';
+import { windowView } from './window.js';
 
 const $ = id => document.getElementById(id);
 const RAD = Math.PI / 180;
@@ -269,7 +270,9 @@ function planeInfo(hex) {
 // ---- Views
 let run = 0, timer = 0;
 const show = (...nodes) => $('view').replaceChildren(...nodes.flat(Infinity).filter(Boolean));
+let scenic = null; // the full-screen window view, over the flight's page
 function reset(next) {
+  scenic?.close(); scenic = null;
   run++; clearTimeout(timer);
   for (const [hex, p] of planes) if (p.kept || onlyMatches) planes.delete(hex);
   mode = next; flight = null; detailPos = null; matches = new Set(); onlyMatches = false; following = false;
@@ -646,12 +649,18 @@ function altitudeChart(path) {
   return [el('h3', { textContent: 'Altitude so far' }), svg(`<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="Altitude since takeoff, up to ${num(Math.max(...pts.map(p => p[2])))} feet"><path d="M0,${base}L${line.join('L')}L${w},${base}Z"/><polyline points="${line.join(' ')}"/><text x="0" y="106">${clock(t0, zone)}</text><text x="${w}" y="106" text-anchor="end">${clock(pts.at(-1)[3], zone)}</text><text x="0" y="12">Highest ${num(Math.max(...pts.map(p => p[2])))} ft</text></svg>`)];
 }
 
-async function flightView(q) {
+async function flightView(q, scenicFirst) {
   const id = reset('flight');
   $('number').value = q; tab('flight');
   show(el('h2', { textContent: `Looking for ${q}…` }));
   let alertNote = '', alertBusy = false, early = false, info = null, offset = 0, fitted = false, trouble = false, chart = null, chartAt = 0;
 
+  // The window view has its own address, so it can be shared and the back button closes it.
+  let pushed = false;
+  const openWindow = () => { scenic = windowView({ distance, bearing, move, duration,
+    onClose() { if (pushed) return history.back(); history.replaceState(null, '', `?flight=${q}`); scenic?.close(); scenic = null; draw(); },
+    async onShare() { try { if (navigator.share) await navigator.share({ title: `Follow ${q}`, url: location.href }); else { await navigator.clipboard.writeText(location.href); return 'Link copied'; } } catch { /* closed */ } } }); scenic.update({ state: 'Looking…', unsure: true, lead: q, title: 'One moment', cards: [] }); };
+  if (scenicFirst) openWindow();
   let waiting = false;
   const sync = () => hasAlert(q) && canPush && checkAlert(q).then(a => { waiting = Boolean(a.wait); if (!a.set) setAlertStored(q, false); draw(); }, () => {});
   sync();
@@ -673,9 +682,11 @@ async function flightView(q) {
   function draw() {
     if (id !== run) return;
     const f = flight, fix = f?.last, a = byIcao.get(f?.leg?.[0]), b = byIcao.get(f?.leg?.[1]);
+    if (!f) scenic?.update({ state: 'No connection', unsure: true, lead: q, title: 'Trying again', cards: [] });
     if (!f) return show(el('h2', { textContent: 'Can’t reach the flight data' }), el('p', { className: 'soft', textContent: 'Trying again in a moment.' }));
     const name = nameOf(f), sub = [f.airline, f.callsign !== name && f.callsign && `callsign ${f.callsign}`].filter(Boolean).join(', ');
     if (!fix) {
+      scenic?.update({ state: f.error ? 'Live positions are busy' : 'Not on the radar', unsure: true, lead: name, title: f.error ? 'Trying again' : 'Not seen now', cards: [] });
       const [x, y] = [f.usual?.[0], f.usual?.at(-1)].map(c => byIcao.get(c));
       if (y && !y.asked) { y.asked = true; place(y).then(draw); }
       const isSaved = savedFlights().includes(q), had = document.activeElement?.id;
@@ -710,6 +721,11 @@ async function flightView(q) {
     const took = f.fullPath && f.path.find(p => p[2] > 0), flown = f.fullPath && f.path[0]?.[2] < 5000 ? took?.[3] : null;
     const stat = (label, value, small) => value == null ? null : el('div', {}, el('dt', { textContent: label }), el('dd', {}, value, small && el('small', { textContent: small })));
     if (f.path.length !== chartAt) { chart = altitudeChart(f.path); chartAt = f.path.length; }
+    scenic?.update({ state: landed ? 'Landed' : stale && !fix.onGround && !arrived ? 'Estimated' : state, unsure: stale || Boolean(trouble), a, b, pos, track, left: left ?? 0, type: fix.type, climb: fix.climbFpm, flying: !fix.onGround && !arrived, high: (fix.altFt ?? 0) > 24_000,
+      minutes: b && !landed ? minutes : null, lead: minutes != null && b ? `${b.city} in` : name, title: landed ? `Landed in ${b.city}` : state,
+      done: total ? (landed || arrived ? 1 : 1 - left / total) : 0, leftAt: flown && a?.now ? clock(flown, a.now.zone) : '', arrives: minutes != null && b?.now ? clock(now + minutes * 60_000, b.now.zone) : '',
+      speed: fix.speedKt != null ? `${num(kmh)} km/h` : null, altitude: fix.altFt != null ? `${num(fix.altFt * .3048)} m` : null, outside: fix.outsideC != null ? `${fix.outsideC}°C`.replace('-', '−') : null, wind: fix.windKt != null ? `${num(fix.windKt * 1.852)} km/h` : null,
+      cards: [[name, info ? `${info.manufacturer} ${info.type}` : fix.type ?? f.airline], b?.now ? [`${Math.round(b.now.temp)}°C, ${b.now.text}`.replace('-', '−'), `${b.city}, ${clock(now, b.now.zone)}`] : []] });
     const emergency = { 7500: 'Hijacking code', 7600: 'Radio failure code', 7700: 'Emergency code' }[fix.squawk];
     const share = el('button', { className: 'link', type: 'button', id: 'share', textContent: 'Share', onclick: async () => {
       try { if (navigator.share) await navigator.share({ title: `Follow ${name}`, url: location.href }); else { await navigator.clipboard.writeText(location.href); $('share').textContent = 'Link copied'; } } catch { /* closed */ }
@@ -724,7 +740,7 @@ async function flightView(q) {
     if (focused) share.textContent = document.activeElement.textContent;
     const photo = info?.url_photo_thumbnail && !info.noPhoto && Object.assign(info.image ??= el('img', { className: 'photo', alt: `${fix.reg ?? 'The plane'}`, src: info.url_photo_thumbnail, onerror: () => { info.noPhoto = true; draw(); } }));
 
-    show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share), el('div', { className: 'actions' }, save, map && follow), box,
+    show(el('div', { className: 'flight' }, el('div', {}, el('h2', { textContent: name }), el('p', { className: 'soft', textContent: sub })), share), el('div', { className: 'actions' }, save, map && follow), el('button', { className: 'bell window-open', type: 'button', id: 'window', textContent: 'Window view', onclick: () => { history.pushState(null, '', `?flight=${q}&view=window`); pushed = true; openWindow(); draw(); } }), box,
       emergency && el('p', { className: 'alert', textContent: `${emergency} (${fix.squawk}) is being sent by this plane.` }),
       a && b ? el('div', { className: 'ends' }, airport(a), svg('<svg viewBox="0 0 24 24" aria-hidden="true"><path transform="rotate(90 12 12)" d="M12 1.500c-.8 0-1.400 1.200-1.400 2.800v4.500L1.800 14.200v1.900l8.800-2.500v5l-2.700 2v1.400L12 20.900l4.100 1.100v-1.400l-2.700-2v-5l8.800 2.500v-1.900l-8.800-5.400V4.300c0-1.600-.6-2.800-1.400-2.800z"/></svg>'), airport(b)) : el('p', { className: 'gap', textContent: 'Its route isn’t known, so there’s no arrival estimate.' }),
       total && bar, total && el('div', { className: 'between' }, el('span', { textContent: flown ? `Took off ${clock(flown, a.now?.zone)}` : `${num(Math.max(0, total - left))} km done` }), el('span', { textContent: `${num(left)} km to go` })),
@@ -737,7 +753,7 @@ async function flightView(q) {
       el('h3', { textContent: 'The plane' }), photo,
       el('p', { textContent: [info ? `${info.manufacturer} ${info.type}` : fix.type, fix.reg].filter(Boolean).join(', ') || 'Type unknown' }), info?.registered_owner && el('p', { className: 'soft', textContent: `Registered to ${info.registered_owner}` }), photo && el('p', { className: 'soft', textContent: 'Photo from airport-data.com' }),
       el('p', { className: 'soft gap', textContent: `Last signal ${ago(age)} ago.${trouble ? ' Can’t reach the tracker, trying again.' : f.error ? ` ${f.error}, trying again.` : ''}` }));
-    if (['share', 'save', 'follow', 'bell', 'pickup', 'port-0', 'port-1'].includes(active)) $(active)?.focus();
+    if (['share', 'save', 'follow', 'bell', 'pickup', 'window', 'port-0', 'port-1'].includes(active)) $(active)?.focus();
   }
 
   async function refresh() {
@@ -766,7 +782,7 @@ function open() {
   const pick = k => { const list = (p.get(k) ?? '').toUpperCase().split(',').map(c => byCode.get(c) ?? byIcao.get(c)).filter(Boolean); return list.length ? choice(list) : null; };
   const f = (p.get('flight') ?? '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10), a = pick('from'), b = pick('to');
   const group = [...new Set((p.get('flights') ?? '').toUpperCase().split(',').map(q => q.replace(/[^A-Z0-9-]/g, '').slice(0, 10)).filter(q => q.length > 1))].slice(0, 8);
-  if (f) flightView(f); else if (group.length) groupView(group); else if (extra.open(p)) return; else if (p.has('near')) nearView(); else if (Object.hasOwn(SKY, p.get('show'))) skyView(p.get('show')); else if (a || b) routeView(a, b); else { document.title = 'Flight tracker'; home(); }
+  if (f) flightView(f, p.get('view') === 'window'); else if (group.length) groupView(group); else if (extra.open(p)) return; else if (p.has('near')) nearView(); else if (Object.hasOwn(SKY, p.get('show'))) skyView(p.get('show')); else if (a || b) routeView(a, b); else { document.title = 'Flight tracker'; home(); }
 }
 function go(q) {
   const search = new URLSearchParams(q).toString().replaceAll('%2C', ',');
@@ -784,7 +800,7 @@ $('home').onclick = e => { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); f
 $('swap').onclick = () => { const a = from.get(), b = to.get(); from.set(b); to.set(a); };
 $('form-route').onsubmit = e => { e.preventDefault(); const a = from.get(), b = to.get(); if (a || b) go(query(a, b)); else $('from').focus(); };
 $('form-flight').onsubmit = e => { e.preventDefault(); const q = $('number').value.toUpperCase().replace(/[^A-Z0-9-]/g, ''); if (q.length > 1) { $('number').blur(); go({ flight: q }); } };
-addEventListener('popstate', open);
+addEventListener('popstate', () => { if (scenic && new URLSearchParams(location.search).get('view') !== 'window') { scenic.close(); scenic = null; if (mode === 'flight' && location.search === `?flight=${encodeURIComponent($('number').value)}`) return; } open(); });
 document.addEventListener('visibilitychange', () => !document.hidden && explore());
 setInterval(() => { if (!document.hidden && mode !== 'flight') drawMap(); }, 2000);
 setInterval(explore, 90_000);

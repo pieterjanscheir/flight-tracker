@@ -7,6 +7,7 @@ Live at https://flight-tracker.scheir.eu
 - **Route search:** "What's flying from Brussels to Cairo right now?" Leave one side empty to see everything leaving or heading to an airport.
 - **Flight search:** by flight number (`MS726`), callsign (`MSR726`) or registration (`SU-GEJ`).
 - **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
+- **Window view:** a flight full screen, above the city lights where it's flying, with the time left in big numbers. Open it from the flight page, or add `&view=window` to its address.
 - **Airport page:** who's arriving or leaving, with the latest official weather report. Open it by searching one airport, or by tapping an airport code on a flight page.
 - **What's flying over me?** Planes within 100 km, nearest first, which way to look and how high.
 - **Worldwide lists:** every Airbus A380, Airbus A340 or Boeing 747 in the air, military planes, and planes sending an emergency code.
@@ -98,6 +99,7 @@ node scripts/build-data.mjs standing-data airports.csv
 - Earthquakes: [US Geological Survey](https://earthquake.usgs.gov)
 - Weather balloons: [SondeHub](https://sondehub.org) ([CC BY-SA 2.0](https://creativecommons.org/licenses/by-sa/2.0/))
 - Shared bikes: [CityBikes](https://citybik.es)
+- City lights in the window view: NASA Black Marble, from [NASA EOSDIS GIBS](https://earthdata.nasa.gov/gibs), drawn with [three.js](https://threejs.org)
 - Rain: [RainViewer](https://www.rainviewer.com)
 - Weather: [Open-Meteo](https://open-meteo.com)
 - Map: [OpenFreeMap](https://openfreemap.org), © [OpenMapTiles](https://openmaptiles.org), data from [OpenStreetMap](https://www.openstreetmap.org/copyright)
