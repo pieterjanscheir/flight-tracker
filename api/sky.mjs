@@ -7,6 +7,8 @@ const KINDS = {
   a380: () => byType('A388'),
   747: async () => [...await byType('B744'), ...await byType('B748')],
   a340: async () => [...await byType('A343'), ...await byType('A346')],
+  // The Antonov An-124, the Airbus Beluga XL and the Boeing Dreamlifter.
+  cargo: async () => [...await byType('A124'), ...await byType('A337'), ...await byType('BLCF')],
   military,
   emergency: () => bySquawk('7700'),
 };
@@ -20,7 +22,7 @@ export async function GET(request) {
     try {
       sky = { planes: (await KINDS[kind]()).filter(p => !p.onGround).map(describe), at: Date.now() };
       // Types only come from adsb.lol, which allows a few hundred requests a day.
-      await cache.set(key, sky, { ttl: kind === 'emergency' ? 120 : 900 });
+      await cache.set(key, sky, { ttl: kind === 'emergency' ? 120 : kind === 'cargo' ? 1800 : 900 });
     } catch (err) {
       console.error(err.message);
       return Response.json({ error: 'Live positions are busy' }, { status: 503, headers: { 'cache-control': 'no-store' } });

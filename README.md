@@ -8,9 +8,12 @@ Live at https://flight-tracker.scheir.eu
 - **Flight search:** by flight number (`MS726`), callsign (`MSR726`) or registration (`SU-GEJ`).
 - **Flight page:** path since takeoff, rough arrival time, altitude, speed, wind, weather at both airports, and the plane itself.
 - **Window view:** a flight full screen, above the city lights where it's flying, with the time left in big numbers. Open it from the flight page, or add `&view=window` to its address.
+- **Which side to sit?** Pick a flight and a departure time to see which side gets the sun, and where to sit for the sunset or sunrise.
+- **Out of the window:** on a flight's page, where the sun is and which cities are nearby on the left and right.
+- **Flight log:** the flights you took, on a map, with the total distance, hours, airports and countries. Kept in your browser, and you can share it as a link.
 - **Airport page:** who's arriving or leaving, with the latest official weather report. Open it by searching one airport, or by tapping an airport code on a flight page.
 - **What's flying over me?** Planes within 100 km, nearest first, which way to look and how high.
-- **Worldwide lists:** every Airbus A380, Airbus A340 or Boeing 747 in the air, military planes, and planes sending an emergency code.
+- **Worldwide lists:** every Airbus A380, Airbus A340 or Boeing 747 in the air, giant cargo planes, military planes, and planes sending an emergency code.
 - **Ships:** by name anywhere in the world, or whatever is on the map, with the last 24 hours of their track. Private yachts are left out.
 - **Train alerts:** a phone notification 15 minutes before your train leaves, and when it's late, canceled or changes platform. For one departure, or every Monday to Friday.
 - **Belgian trains:** departures, arrivals and delays per station, connections between two stations, disruptions, stations near you, and where a train is now.
@@ -54,6 +57,7 @@ No free service answers "what's flying from X to Y", so the page works it out. I
 | `lib/sources.mjs` | Calls to the live services, within their limits |
 | `lib/routes.mjs` | Route list, flight numbers and callsigns |
 | `public/app.js` | The page: planes, map and navigation |
+| `public/trip.js` | Which side to sit, out of the window and the flight log |
 | `public/others.js` | Ships, trains, space stations and rain |
 
 ## Limits
